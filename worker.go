@@ -238,7 +238,7 @@ func (w *worker) roundOne(ctx context.Context, fc forgeConfig, by string) (round
 	res, err := scan.Round(rctx, f, o)
 	cancel()
 	for _, p := range limitLines(resProblems(res), 50) {
-		log.Printf("round %s: %s", fc.Name, p)
+		log.Printf("round %s: %s", fc.Name, scan.Clean(p)) // names from the forge: one line each
 	}
 	// the round's own work is done: store it even if the shutdown came meanwhile
 	sctx := context.WithoutCancel(ctx)

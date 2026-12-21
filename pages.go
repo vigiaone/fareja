@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"slices"
@@ -15,6 +17,19 @@ import (
 // The panel: the summary, the findings (an editor ignores one, or makes it an exception), the
 // accounts, the new repositories, the runner, the rounds and the exceptions. Every page needs a
 // viewer; every form an editor and the CSRF check (server.go).
+
+// audit logs one change made by a person or a token (stdout, one line, quoted values): the
+// database keeps only the current state (a reopened finding forgets who ignored it, a deleted
+// exception leaves nothing), so the log is the trail of who did what.
+func audit(by, action string, kv ...any) {
+	line := "audit: by=%q action=%s"
+	args := []any{by, action}
+	for i := 0; i+1 < len(kv); i += 2 {
+		line += " %s=%q"
+		args = append(args, kv[i], fmt.Sprint(kv[i+1]))
+	}
+	log.Printf(line, args...)
+}
 
 const (
 	pageFindings = 100 // findings on one page; the rest behind "next"
@@ -193,6 +208,9 @@ func (s *server) setIgnored(w http.ResponseWriter, r *http.Request, on bool) {
 	id := findingID(r)
 	u, _ := s.auth.User(r)
 	err := s.st.setIgnored(r.Context(), id, on, u.Key(), s.now())
+	if err == nil {
+		audit(u.Key(), ignoreAction(on), "finding", id)
+	}
 	switch {
 	case errors.Is(err, errNotFound) || id == 0:
 		s.renderError(w, r, http.StatusNotFound)
@@ -230,10 +248,12 @@ func (s *server) handleExceptFinding(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusUnprocessableEntity)
 		return
 	}
-	if _, err := s.st.addException(r.Context(), e, s.now()); err != nil {
+	x, err := s.st.addException(r.Context(), e, s.now())
+	if err != nil {
 		s.fail(w, r, "add exception", err)
 		return
 	}
+	auditException(x, "finding", f.ID)
 	http.Redirect(w, r, back(r, "excepted"), http.StatusSeeOther)
 }
 
@@ -363,6 +383,13 @@ func (s *server) handleRunNow(w http.ResponseWriter, r *http.Request) {
 		key = jobs.ManualKey(jobRound + ":" + name)
 	}
 	err := s.st.jobs.EnqueueWith(jobRound, key, name, u.Key(), now, now)
+	if err == nil {
+		forgeAll := name
+		if forgeAll == "" {
+			forgeAll = "(all)"
+		}
+		audit(u.Key(), "run-now", "forge", forgeAll)
+	}
 	switch {
 	case errors.Is(err, jobs.ErrQueued):
 		http.Redirect(w, r, "/rounds?queued=again", http.StatusSeeOther)
@@ -407,10 +434,12 @@ func (s *server) handleExceptionCreate(w http.ResponseWriter, r *http.Request) {
 		s.renderExceptions(w, r, http.StatusUnprocessableEntity, exceptionsData{Form: e, Error: "exc_" + field + "_" + code})
 		return
 	}
-	if _, err := s.st.addException(r.Context(), e, s.now()); err != nil {
+	x, err := s.st.addException(r.Context(), e, s.now())
+	if err != nil {
 		s.fail(w, r, "add exception", err)
 		return
 	}
+	auditException(x)
 	http.Redirect(w, r, "/exceptions", http.StatusSeeOther)
 }
 
@@ -423,5 +452,20 @@ func (s *server) handleExceptionDelete(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "delete exception", err)
 		return
 	}
+	u, _ := s.auth.User(r)
+	audit(u.Key(), "exception-delete", "exception", id)
 	http.Redirect(w, r, "/exceptions", http.StatusSeeOther)
+}
+
+func ignoreAction(on bool) string {
+	if on {
+		return "ignore"
+	}
+	return "reopen"
+}
+
+// auditException logs a new exception with what it covers (extra: where it came from).
+func auditException(e exception, extra ...any) {
+	kv := append([]any{"exception", e.ID, "forge", e.Forge, "repo", e.Repo, "kind", e.Kind, "key", e.Key, "reason", e.Reason}, extra...)
+	audit(e.CreatedBy, "exception-add", kv...)
 }

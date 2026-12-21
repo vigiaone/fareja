@@ -275,13 +275,15 @@ func (s *server) apiSetIgnored(w http.ResponseWriter, r *http.Request, on bool) 
 		badParam(w, "id is a positive number")
 		return
 	}
-	if err := s.st.setIgnored(r.Context(), id, on, who(r), s.now()); errors.Is(err, errNotFound) {
+	by := who(r)
+	if err := s.st.setIgnored(r.Context(), id, on, by, s.now()); errors.Is(err, errNotFound) {
 		api.Error(w, http.StatusNotFound, api.CodeNotFound, "no such finding")
 		return
 	} else if err != nil {
 		s.apiFail(w, "ignore", err)
 		return
 	}
+	audit(by, ignoreAction(on), "finding", id)
 	f, err := s.st.finding(r.Context(), id)
 	if err != nil {
 		s.apiFail(w, "finding", err)

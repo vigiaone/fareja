@@ -50,7 +50,11 @@ func runException(args []string, out io.Writer) error {
 		if err != nil {
 			return errors.New("the ID is a number (fareja exception list)")
 		}
-		return st.deleteException(ctx, id)
+		if err := st.deleteException(ctx, id); err != nil {
+			return err
+		}
+		audit("cli", "exception-delete", "exception", id)
+		return nil
 	case "add":
 		fs := flag.NewFlagSet("exception add", flag.ContinueOnError)
 		fs.SetOutput(out)
@@ -70,6 +74,7 @@ func runException(args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
+		auditException(x)
 		fmt.Fprintf(out, "exception %d added\n", x.ID)
 		return nil
 	}
