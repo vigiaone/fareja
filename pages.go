@@ -348,6 +348,8 @@ func (s *server) handleRounds(w http.ResponseWriter, r *http.Request) {
 
 // handleRunNow queues a round by hand: every forge, or the one the form names. One at a time
 // per choice (the key ends in @manual, freed when the job ends), run on the worker's next tick.
+// "Every forge" queues one job per forge with the one-forge keys (worker.fanOut), so a forge
+// already waiting or running is not queued twice.
 func (s *server) handleRunNow(w http.ResponseWriter, r *http.Request) {
 	u, _ := s.auth.User(r)
 	now := s.now()

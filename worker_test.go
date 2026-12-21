@@ -142,9 +142,9 @@ func TestJobsFitTheLease(t *testing.T) {
 	w := &worker{st: f.st, cfg: f.s.cfg, now: func() time.Time { return now }, logw: io.Discard,
 		open: func(forgeConfig) (forge.Forge, error) { t.Fatal("the parent job ran a round"); return nil, nil }}
 	parent := &jobs.Job{ID: 9, Kind: jobRound, CreatedBy: "local:ana"}
-	for range 2 { // run twice, as after a worker died: the forges are queued once
-		if res, ok := w.round(context.Background(), parent, jobs.Schedule{}); !ok || res != "queued a round for lab, down" {
-			t.Fatalf("fan out: %v %q", ok, res)
+	for _, want := range []string{"queued a round for lab, down", "already queued: lab, down"} { // run twice, as after a worker died
+		if res, ok := w.round(context.Background(), parent, jobs.Schedule{}); !ok || res != want {
+			t.Fatalf("fan out: %v %q, want %q", ok, res, want)
 		}
 	}
 	rows, err := f.st.db.Query(`SELECT payload, unique_key, created_by FROM jobs WHERE kind = 'round' ORDER BY id`)
@@ -160,6 +160,28 @@ func TestJobsFitTheLease(t *testing.T) {
 	}
 	if strings.Join(got, "|") != "lab round@9:lab local:ana|down round@9:down local:ana" {
 		t.Fatalf("queued: %q", got)
+	}
+}
+
+// TestRunNowAllOnce: "run now" for every forge, pressed again while its forges' jobs wait, does
+// not queue them twice, and the one-forge button sees them as queued too.
+func TestRunNowAllOnce(t *testing.T) {
+	f := newFixture(t, twoForges, "editor")
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	w := &worker{st: f.st, cfg: f.s.cfg, now: func() time.Time { return now }, logw: io.Discard,
+		open: func(forgeConfig) (forge.Forge, error) { t.Fatal("the parent job ran a round"); return nil, nil }}
+	for id := int64(1); id <= 2; id++ { // two presses, each run by the worker as a parent
+		p := &jobs.Job{ID: id, Kind: jobRound, UniqueKey: jobs.ManualKey(jobRound), CreatedBy: "local:ana"}
+		if _, ok := w.round(context.Background(), p, jobs.Schedule{}); !ok {
+			t.Fatal("fan out")
+		}
+	}
+	var n int
+	if err := f.st.db.QueryRow(`SELECT COUNT(*) FROM jobs WHERE kind = 'round' AND state = 'queued'`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("jobs queued: %d %v", n, err)
+	}
+	if res := f.post(f.client, "/rounds", url.Values{"forge": {"lab"}}); !strings.Contains(res.Request.URL.RawQuery, "queued=again") {
+		t.Error("run now for lab while its round waits was queued again")
 	}
 }
 

@@ -177,23 +177,42 @@ func (w *worker) round(ctx context.Context, j *jobs.Job, _ jobs.Schedule) (strin
 	return line, ok
 }
 
-// fanOut queues a job for each forge, keyed on the parent job so a parent run twice (its
-// worker died) does not queue them twice. The person or slot that asked is kept on each.
+// fanOut queues a job for each forge. A scheduled parent keys them on itself, so a parent run
+// twice (its worker died) does not queue them twice. "Run now" for every forge (a manual
+// parent) uses the same keys as "run now" for one forge, freed when each forge's job ends: a
+// second press, or the one-forge button, does not queue a forge whose round is still waiting or
+// running. The person or slot that asked is kept on each.
 func (w *worker) fanOut(j *jobs.Job, forges []forgeConfig) (string, bool) {
 	if len(forges) == 0 {
 		return "no forges in the config file", true
 	}
 	now := w.now()
-	var names []string
+	manual := strings.HasSuffix(j.UniqueKey, "@manual")
+	var queued, already []string
 	for _, fc := range forges {
 		key := fmt.Sprintf("%s@%d:%s", jobRound, j.ID, fc.Name)
-		if err := w.st.jobs.EnqueueWith(jobRound, key, fc.Name, j.CreatedBy, now, now); err != nil && !errors.Is(err, jobs.ErrQueued) {
+		if manual {
+			key = jobs.ManualKey(jobRound + ":" + fc.Name)
+		}
+		err := w.st.jobs.EnqueueWith(jobRound, key, fc.Name, j.CreatedBy, now, now)
+		switch {
+		case errors.Is(err, jobs.ErrQueued):
+			already = append(already, fc.Name)
+		case err != nil:
 			log.Printf("round: queue %s: %v", fc.Name, err)
 			return "database error (see the worker's log)", false
+		default:
+			queued = append(queued, fc.Name)
 		}
-		names = append(names, fc.Name)
 	}
-	return "queued a round for " + strings.Join(names, ", "), true
+	var lines []string
+	if len(queued) > 0 {
+		lines = append(lines, "queued a round for "+strings.Join(queued, ", "))
+	}
+	if len(already) > 0 {
+		lines = append(lines, "already queued: "+strings.Join(already, ", "))
+	}
+	return strings.Join(lines, "\n"), true
 }
 
 // roundOne runs one forge's round and stores it. A forge that cannot be listed is a failed

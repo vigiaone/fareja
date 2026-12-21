@@ -124,7 +124,8 @@ var sqliteSchema = []string{
 		created_by  TEXT NOT NULL,
 		created_at  TEXT NOT NULL
 	)`,
-	// 0.1.0's example tables (the template's notes), unused since 0.2.0
+	// 0.1.0's example tables (the template's notes), unused since 0.2.0. These run at every
+	// open: the names notes and summaries can never be used again for a table.
 	`DROP TABLE IF EXISTS notes`,
 	`DROP TABLE IF EXISTS summaries`,
 }
