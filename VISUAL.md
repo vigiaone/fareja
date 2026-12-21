@@ -1,12 +1,12 @@
 # VISUAL.md — the look of our apps
 
-<!-- open/base/ui 0.5.0 — copied by sync.sh; change it in open/base/ui, not in the copy. -->
+<!-- open/base/ui 0.5.1 — copied by sync.sh; change it in open/base/ui, not in the copy. -->
 
 Every web app we build looks like one family. The reference is **numeros**
 (`open/bolha/numeros`); atualiza and id follow it too. The stylesheet and this document live in
 **`open/base/ui`**: `sync.sh` copies them into each app (`assets/style.css`, `VISUAL.md`),
 `check.sh` checks an app against the rules below, and `examples/layout.html` is the markup to
-start from. `open/vigia/fareja` carries a synced copy, so a new app starts in the look.
+start from. `open/base/go-app-template` carries a synced copy, so a new app starts in the look.
 
 Two families, same tokens and components, different accent:
 
@@ -16,7 +16,7 @@ Two families, same tokens and components, different accent:
 | **gcn** | `open/gcn/*`, gutocarvalho.net tools | red `#D7263D` / `#FF4D5E` | gutocarvalho.net |
 
 `<html data-family="gcn">` switches the accent; in the Go template, `new.sh` sets it from the
-project's path (`FAREJA_FAMILY`).
+project's path (`GOAPP_FAMILY`).
 
 ## Rules (must)
 
