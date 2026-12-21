@@ -54,7 +54,7 @@ go run . worker                              # the jobs
 | `internal/scan/` | one round over one forge: which repositories to read, the findings with stable keys, what failed |
 | `internal/relnotes/` | copy of open/gcn/relnotes (update with its `sync.sh`, never by hand) |
 | `templates/` | `base.html` (head/foot), one file per page, `error.html`; the API page is goweb's |
-| `assets/` | `style.css` and `fonts/` (copies from open/gcn/ui, never edited here), `app.css` (ours) |
+| `assets/` | `style.css` and `fonts/` (copies from open/base/ui, never edited here), `app.css` (ours) |
 | `*_test.go` | `testdb_test.go` (the test database and the signed-in fixture), one test file per area |
 | `config.example.yaml`, `.env.example`, `fareja.env.example`, `docker-compose.yml`, `Dockerfile` | how it runs (README > Install); change them with the README |
 | `.gitlab-ci.yml` | shared security stage + tests on both databases + image build on `main` |
@@ -66,7 +66,7 @@ Each rule: what, the goweb decision behind it, the best example among our apps.
 
 1. **Shared code comes from goweb, never copied** (goweb 0002, 0006). Sign-in, API shape, tokens,
    jobs, config, database helpers: `go get gitlab.gutocarvalho.net/open/gcn/goweb@vX`. A fix
-   goes to goweb first, then `go get` here. The look is the exception: copied from open/gcn/ui.
+   goes to goweb first, then `go get` here. The look is the exception: copied from open/base/ui.
 2. **Config is YAML first** (goweb 0011, here 0002; monitora, rastreia). Every setting in
    `fareja.yaml`, decoded strictly; a secret only as a `*_env` variable name, resolved where it is
    used (`confkit.Env`), never in an error. The environment holds only listen, data dir, DB,
@@ -125,7 +125,7 @@ Each rule: what, the goweb decision behind it, the best example among our apps.
 15. **Both languages** for every text (`TestTextsInBothLanguages`); e-mails and messages too.
 16. **Container**: static binary, distroless nonroot (65532), read-only root, no capabilities,
     `no-new-privileges`, a memory limit (docker-compose.yml).
-17. **The look is [VISUAL.md](VISUAL.md)**, from open/gcn/ui: `assets/style.css`, `assets/fonts/`
+17. **The look is [VISUAL.md](VISUAL.md)**, from open/base/ui: `assets/style.css`, `assets/fonts/`
     and `VISUAL.md` are copies made by its `sync.sh` and its `check.sh` must pass; app rules go
     in `assets/app.css`. `family` (`bolha` yellow, `gcn` red) sets the accent; `new.sh` picks
     it from the path (`TestFamily`).
@@ -150,7 +150,7 @@ Each rule: what, the goweb decision behind it, the best example among our apps.
 ## Security checks
 
 CI runs `go vet`, the `gofmt` check, the tests on both databases and govulncheck, and the shared
-security stage from open/gcn/ci-templates: betterleaks, govulncheck and trivy block; gosec,
+security stage from open/base/ci-templates: betterleaks, govulncheck and trivy block; gosec,
 semgrep, hadolint, yamllint, shellcheck and poutine inform. Locally, `~/storage/bin/sec-check .`
 runs the same gates. Fix findings at the root; for a false positive use a narrow
 `#nosec G### -- reason`, never a broader exception. Before a release that touches sign-in,

@@ -1,4 +1,4 @@
-/* fareja's own rules, on top of style.css (open/gcn/ui, never edited here). */
+/* fareja's own rules, on top of style.css (open/base/ui, never edited here). */
 form.inline{display:inline}
 .field{margin:0 0 12px}
 .field label{display:block;font-family:var(--mono);font-size:.7rem;letter-spacing:.1em;text-transform:uppercase;color:var(--text-dim);margin:0 0 6px}
