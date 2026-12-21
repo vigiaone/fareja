@@ -16,7 +16,7 @@ Changing this later means rewriting every stored finding, hence this record.
 - **One row per finding, never deleted**, keyed per forge on a hash of the forge kind, the kind,
   the repository and the **full** detail text (`scan.Key`), before the text is cut to
   `scan.MaxText` for storage. Two findings that differ only past the cut are two findings
-  (0.1.0 keyed on the cut text, so a new one could hide behind an old one).
+  (an early draft keyed on the cut text, so a new one could hide behind an old one).
 - **States**: *open*; *ignored* (a person said it is fine: `ignored_at/by`, undone by reopen);
   *excepted* (open, but an exception covers it: worked out when read, nothing stored on the
   finding); *gone* (`gone_at`). Seen again, a gone finding opens again.
@@ -46,5 +46,5 @@ on both GitLab and Forgejo; a pattern language would be harder to audit.
   rule looks new once. Such a change belongs in the CHANGELOG, or is done with a re-key step.
 - An exception with a `/` at the end covers repositories created later in that group; that is
   intended (expected groups), and the exceptions page shows each one with its reason.
-- Revisit if a forge gains nested groups that need a different prefix rule, or if people need
-  an exception that expires.
+- Subgroups (GitLab's `group/sub/`) are covered by the same prefix rule. Revisit if people need
+  an exception that expires, or one that matches something other than a path prefix.
