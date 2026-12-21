@@ -326,7 +326,12 @@ components:
         new_accounts: {type: integer}
         new_repos: {type: integer}
         problems: {type: integer, description: What could not be read; the details are in the worker's log.}
-        error: {type: string}
+        error:
+          type: string
+          description: >-
+            Why a failed round failed, as a code: `no_token` (the forge's token could not be
+            used), `list_failed` (the forge could not be listed); `""` when it did not fail. The
+            details are in the worker's log.
     Forge:
       type: object
       required: [name, kind, url, last_round, open, serious, new, by_kind, pending_accounts, new_repos_7d]

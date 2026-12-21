@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"html"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestPanelPages: every page shows the data, escaped (names come from other people); editors
@@ -117,5 +119,32 @@ func TestPanelPages(t *testing.T) {
 		if res := vw.post(vw.client, p, url.Values{"repo": {"a/"}, "reason": {"x"}}); res.StatusCode != http.StatusForbidden {
 			t.Errorf("viewer %s: %d", p, res.StatusCode)
 		}
+	}
+}
+
+// TestRoundErrorTranslated: why a round failed is stored as a code and shown in the page's
+// language; 0.2.0's English sentences read back as their codes; any other text shows as is.
+// The API gives the code.
+func TestRoundErrorTranslated(t *testing.T) {
+	f := newFixture(t, labForge, "viewer")
+	ctx := context.Background()
+	at := time.Date(2026, 12, 21, 3, 0, 0, 0, time.UTC)
+	for _, why := range []string{roundErrNoToken, "the forge could not be listed (see the worker's log)", "something else"} {
+		if _, err := f.st.saveFailedRound(ctx, "lab", "schedule", at, at, why); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for lang, want := range map[string][]string{"pt": {"sem token para a forja", "não foi possível listar a forja", "something else"},
+		"en": {"no token for the forge", "the forge could not be listed", "something else"}} {
+		_, body := f.get(f.client, "/rounds?lang="+lang)
+		for _, w := range want {
+			if !strings.Contains(body, w) {
+				t.Errorf("%s: /rounds lacks %q", lang, w)
+			}
+		}
+	}
+	_, body := f.api("GET", "/api/v1/rounds?forge=lab", f.token(t), "")
+	if !strings.Contains(body, `"error": "no_token"`) || !strings.Contains(body, `"error": "list_failed"`) {
+		t.Errorf("API: %s", body)
 	}
 }

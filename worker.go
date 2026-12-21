@@ -207,7 +207,7 @@ func (w *worker) roundOne(ctx context.Context, fc forgeConfig, by string) (round
 	f, err := open(fc)
 	if err != nil {
 		log.Printf("round %s: %v", fc.Name, err)
-		return w.st.saveFailedRound(ctx, fc.Name, by, started, w.now(), "no token (see the worker's log)")
+		return w.st.saveFailedRound(ctx, fc.Name, by, started, w.now(), roundErrNoToken)
 	}
 	rs, err := w.st.roundStart(ctx, fc.Name)
 	if err != nil {
@@ -225,7 +225,7 @@ func (w *worker) roundOne(ctx context.Context, fc forgeConfig, by string) (round
 	sctx := context.WithoutCancel(ctx)
 	if res == nil {
 		log.Printf("round %s: %v", fc.Name, err)
-		return w.st.saveFailedRound(sctx, fc.Name, by, started, w.now(), "the forge could not be listed (see the worker's log)")
+		return w.st.saveFailedRound(sctx, fc.Name, by, started, w.now(), roundErrListFailed)
 	}
 	return w.st.saveRound(sctx, fc.Name, by, started, w.now(), res)
 }

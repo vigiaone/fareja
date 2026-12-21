@@ -50,7 +50,25 @@ type round struct {
 	Accounts int // new accounts (not baseline)
 	NewRepos int
 	Problems int
-	Error    string // generic: the details are in the worker's log
+	Error    string // why it failed, a code (roundErrNoToken...): the details are in the worker's log
+}
+
+// Why a round failed, stored as a code and translated on the page (round_err_<code>); the
+// forge's own words go to the worker's log only. 0.2.0 stored English sentences: oldRoundErrors
+// reads them back as their codes.
+const (
+	roundErrNoToken    = "no_token"    // the forge's reader could not be built (its token)
+	roundErrListFailed = "list_failed" // the forge could not be listed
+)
+
+var roundErrorText = map[string]string{ // for the job's result, which is English
+	roundErrNoToken:    "no token (see the worker's log)",
+	roundErrListFailed: "the forge could not be listed (see the worker's log)",
+}
+
+var oldRoundErrors = map[string]string{
+	"no token (see the worker's log)":                      roundErrNoToken,
+	"the forge could not be listed (see the worker's log)": roundErrListFailed,
 }
 
 func (r round) Seconds() int { return int(r.Finished.Sub(r.Started).Seconds()) }
@@ -386,6 +404,9 @@ func scanRound(sc interface{ Scan(...any) error }) (round, error) {
 	err := sc.Scan(&r.ID, &r.Forge, &started, &done, &r.By, &r.State, &seed, &r.Repos, &r.Read, &r.Failed, &r.TooBig,
 		&r.Partial, &r.Findings, &r.New, &r.Gone, &r.Accounts, &r.NewRepos, &r.Problems, &r.Error)
 	r.Started, r.Finished, r.Seed = dbkit.ParseTime(started), dbkit.ParseTime(done), seed == 1
+	if code, ok := oldRoundErrors[r.Error]; ok {
+		r.Error = code
+	}
 	return r, err
 }
 
@@ -438,7 +459,11 @@ func (s *store) lastRounds(ctx context.Context) (map[string]round, error) {
 func (r round) describe() string {
 	switch r.State {
 	case roundFailed:
-		return fmt.Sprintf("%s: failed: %s", r.Forge, r.Error)
+		why := r.Error
+		if t, ok := roundErrorText[why]; ok {
+			why = t
+		}
+		return fmt.Sprintf("%s: failed: %s", r.Forge, why)
 	}
 	parts := []string{fmt.Sprintf("%d repos", r.Repos), fmt.Sprintf("%d read", r.Read)}
 	for _, x := range []struct {

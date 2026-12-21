@@ -22,7 +22,7 @@
     <thead><tr><th>{{$.T.col_forge}}</th><th>{{$.T.col_when}}</th><th>{{$.T.col_state}}</th><th>{{$.T.w_repos}}</th><th>{{$.T.w_read}}</th><th>{{$.T.col_new}}</th><th>{{$.T.col_gone}}</th><th>{{$.T.col_by}}</th></tr></thead>
     <tbody>{{range .Rounds}}
       <tr><td>{{.Forge}}{{if .Seed}} <span class="pill">{{$.T.first_round}}</span>{{end}}</td><td class="small">{{when .Started $.TZ $.Lang}} · {{.Seconds}} s</td>
-      <td><span class="pill {{if eq .State "complete"}}ok{{else if eq .State "failed"}}danger{{else}}warn{{end}}">{{index $.T (print "state_" .State)}}</span>{{if .Error}}<br><span class="small">{{.Error}}</span>{{end}}</td>
+      <td><span class="pill {{if eq .State "complete"}}ok{{else if eq .State "failed"}}danger{{else}}warn{{end}}">{{index $.T (print "state_" .State)}}</span>{{if .Error}}<br><span class="small">{{with index $.T (print "round_err_" .Error)}}{{.}}{{else}}{{.Error}}{{end}}</span>{{end}}</td>
       <td>{{.Repos}}</td><td class="small">{{.Read}}{{if .Failed}} · {{.Failed}} {{$.T.w_failed}}{{end}}{{if .TooBig}} · {{.TooBig}} {{$.T.w_too_big}}{{end}}{{if .Partial}} · {{.Partial}} {{$.T.w_partial}}{{end}}</td>
       <td>{{.New}}</td><td>{{.Gone}}</td><td class="mono small">{{.By}}</td></tr>
     {{end}}</tbody>
