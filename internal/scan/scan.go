@@ -93,9 +93,10 @@ func Round(ctx context.Context, f forge.Forge, o Options) (*Result, error) {
 	}
 	res.Repos = len(repos)
 	add := func(kind, repo, detail string) {
-		repo, detail = Clean(repo), Clean(detail)
+		// the key is taken from the full text: two findings that only differ after the cut
+		// must not share a key, or one would hide the other as "already seen"
 		res.Findings = append(res.Findings, Finding{Key: Key(f.Kind(), kind, repo, detail),
-			Forge: f.Kind(), Kind: kind, Repo: repo, Detail: detail})
+			Forge: f.Kind(), Kind: kind, Repo: Clean(repo), Detail: Clean(detail)})
 	}
 	problem := func(r forge.Repo, what string, err error) {
 		res.Problems = append(res.Problems, fmt.Sprintf("%s %s: %v", r.Path, what, err))

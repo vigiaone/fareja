@@ -145,6 +145,23 @@ func TestCleanAndKey(t *testing.T) {
 	_ = rules.DefaultLimits
 }
 
+// TestKeyBeforeCut: a long detail that only differs after MaxText gets its own key.
+func TestKeyBeforeCut(t *testing.T) {
+	long := strings.Repeat("a", MaxText+10)
+	f := &memForge{kind: "gitlab", repos: []forge.Repo{{Path: "x/y"}},
+		uploads: map[string][]forge.Upload{"x/y": {{ID: "1", Name: long + "1.exe"}, {ID: "1", Name: long + "2.exe"}}}}
+	res, err := Round(context.Background(), f, Options{})
+	if err != nil || len(res.Findings) != 2 {
+		t.Fatalf("findings = %+v, %v", res, err)
+	}
+	if res.Findings[0].Key == res.Findings[1].Key {
+		t.Error("findings that differ only after the cut share a key")
+	}
+	if res.Findings[0].Detail != res.Findings[1].Detail {
+		t.Error("the shown text is cut the same way for both")
+	}
+}
+
 func sortStrings(s []string) []string {
 	out := append([]string(nil), s...)
 	for i := range out {
