@@ -3,6 +3,15 @@
 All notable changes to fareja. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/fareja:<version>-<build>`.
 
+## 0.2.2 — 2026-12-21
+
+- Every change made on the panel, the API or the command line goes to the log as one `audit:`
+  line saying who did it: ignoring or reopening a finding, adding or deleting an exception, and
+  "run now". The database keeps only the current state (a reopened finding forgets who ignored
+  it, a deleted exception leaves nothing), so the log is the trail.
+- What a round could not read is logged with control characters removed, so a name from a
+  forge cannot split it into lines that look like the app's own.
+
 ## 0.2.1 — 2026-12-21
 
 - Upgrading from 0.1.0 on PostgreSQL now works: 0.2.0 changed a database step that 0.1.0 had
