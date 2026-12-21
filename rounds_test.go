@@ -250,7 +250,7 @@ func TestMigrationsAppend(t *testing.T) {
 	}
 	st.Close()
 	sqliteSchema = append(slices.Clone(sqliteSchema), `CREATE TABLE IF NOT EXISTS later (id INTEGER)`)
-	pgMigrations = append(slices.Clone(pgMigrations), pgkit.Migration{Name: "app-2", SQL: `CREATE TABLE later (id INTEGER)`})
+	pgMigrations = append(slices.Clone(pgMigrations), pgkit.Migration{Name: "app-later", SQL: `CREATE TABLE later (id INTEGER)`})
 	t.Cleanup(func() {
 		sqliteSchema, pgMigrations = sqliteSchema[:len(sqliteSchema)-1], pgMigrations[:len(pgMigrations)-1]
 	})
