@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -58,19 +59,56 @@ type Finding struct {
 	Detail string
 }
 
+// Source is one thing a round checks on a repository. A finding is retired only when its
+// source was checked in full this round and did not find it again: a 403 or a timeout on one
+// source must not look like the finding went away.
+type Source uint8
+
+const (
+	SrcUploads Source = 1 << iota
+	SrcPackages
+	SrcSite
+	SrcUsage
+	SrcContent
+)
+
+// SourceOf is the source a kind of finding comes from.
+func SourceOf(kind string) Source {
+	switch kind {
+	case Upload:
+		return SrcUploads
+	case Pkg:
+		return SrcPackages
+	case Pages:
+		return SrcSite
+	case Heavy:
+		return SrcUsage
+	}
+	return SrcContent
+}
+
 // Result of a round.
 type Result struct {
 	Accounts []forge.Account // made since the last round, or waiting for approval
 	NewRepos []forge.Repo    // made since the last round
 	Findings []Finding
 	Read     []string // repositories whose content was read in full this round
-	Failed   []string // repositories whose content could not be read, or only in part
+	Failed   []string // repositories whose content could not be read: tried again next round
+	TooBig   []string // over MaxRepoKB: not downloaded (checked again every round, it costs no request)
+	Partial  []string // the archive went over the limits while being read: what was found stands
 	Repos    int      // repositories seen
 	Usage    []forge.Usage
 	Problems []string // what could not be read (one repository each); the round still counts
+	// Interrupted: the round stopped before the last repository (shutdown, timeout). What it
+	// found stands, but nothing it did not reach may be retired.
+	Interrupted bool
+
+	All     []forge.Repo      `json:"-"` // every repository listed
+	Checked map[string]Source `json:"-"` // by path: the sources checked in full this round
 }
 
-// Round reads f once. It fails only when the forge cannot be listed at all.
+// Round reads f once. It fails only when the forge cannot be listed at all; stopped midway
+// (ctx), it returns what it has with Interrupted set, and ctx's error.
 func Round(ctx context.Context, f forge.Forge, o Options) (*Result, error) {
 	if o.Now == nil {
 		o.Now = time.Now
@@ -81,7 +119,7 @@ func Round(ctx context.Context, f forge.Forge, o Options) (*Result, error) {
 	if o.RepoTimeout == 0 {
 		o.RepoTimeout = 10 * time.Minute
 	}
-	res := &Result{}
+	res := &Result{Checked: map[string]Source{}}
 	accts, err := f.Accounts(ctx, o.Since)
 	if err != nil {
 		return nil, fmt.Errorf("%s accounts: %w", f.Kind(), err)
@@ -91,7 +129,7 @@ func Round(ctx context.Context, f forge.Forge, o Options) (*Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s repositories: %w", f.Kind(), err)
 	}
-	res.Repos = len(repos)
+	res.Repos, res.All = len(repos), repos
 	add := func(kind, repo, detail string) {
 		// the key is taken from the full text: two findings that only differ after the cut
 		// must not share a key, or one would hide the other as "already seen"
@@ -104,15 +142,18 @@ func Round(ctx context.Context, f forge.Forge, o Options) (*Result, error) {
 	day := o.Now().UTC().Format("2006-01-02")
 	for _, r := range repos {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			res.Interrupted = true
+			return res, err
 		}
 		if r.Created.After(o.Since) {
 			res.NewRepos = append(res.NewRepos, r)
 		}
+		var done Source
 		ours := trusted(r.Path, o.Trusted)
 		if ups, err := f.Uploads(ctx, r); err != nil {
 			problem(r, "uploads", err)
 		} else {
+			done |= SrcUploads
 			for _, u := range ups {
 				if risky(u.Name) {
 					add(Upload, r.Path, fmt.Sprintf("%s (%d KB) [%s]", u.Name, u.Size/1024, u.ID))
@@ -122,46 +163,60 @@ func Round(ctx context.Context, f forge.Forge, o Options) (*Result, error) {
 		if ps, err := f.Packages(ctx, r); err != nil {
 			problem(r, "packages", err)
 		} else {
+			done |= SrcPackages
 			for _, p := range ps {
 				add(Pkg, r.Path, strings.TrimSpace(fmt.Sprintf("%s: %s %s [%s]", p.Type, p.Name, p.Version, p.ID)))
 			}
 		}
-		if !ours {
-			if ok, err := f.Site(ctx, r); err != nil {
-				problem(r, "site", err)
-			} else if ok {
+		if ours {
+			done |= SrcSite // our own sites are expected: a PAGES finding of a repo now trusted goes away
+		} else if ok, err := f.Site(ctx, r); err != nil {
+			problem(r, "site", err)
+		} else {
+			done |= SrcSite
+			if ok {
 				add(Pages, r.Path, "static site")
 			}
 		}
-		if o.HeavyMinutes > 0 {
-			if u, err := f.Usage(ctx, r, o.Now().Add(-24*time.Hour)); err != nil {
-				problem(r, "runner usage", err)
-			} else if u.Runs > 0 {
+		if o.HeavyMinutes <= 0 {
+			done |= SrcUsage
+		} else if u, err := f.Usage(ctx, r, o.Now().Add(-24*time.Hour)); err != nil {
+			problem(r, "runner usage", err)
+		} else {
+			done |= SrcUsage
+			if u.Runs > 0 {
 				res.Usage = append(res.Usage, u)
 				if u.Minutes >= o.HeavyMinutes {
 					add(Heavy, r.Path, day)
 				}
 			}
 		}
+		res.Checked[r.Path] = done
 		if r.Archive == "" {
-			continue // empty repository
+			res.Checked[r.Path] |= SrcContent // empty: nothing in it can be found
+			continue
 		}
 		if last, ok := o.Read[r.Path]; ok && !r.LastActivity.After(last.Add(-o.Margin)) {
 			continue // nothing changed since it was read: its findings stand
 		}
 		if o.MaxRepoKB > 0 && r.SizeKB > o.MaxRepoKB {
 			problem(r, "content", fmt.Errorf("%d MB, over the limit", r.SizeKB/1024))
-			res.Failed = append(res.Failed, r.Path)
+			res.TooBig = append(res.TooBig, r.Path)
 			continue
 		}
 		rctx, cancel := context.WithTimeout(ctx, o.RepoTimeout)
 		hits, err := content(rctx, f, r, o.Limits)
 		cancel()
-		if err != nil {
+		switch {
+		case err == nil:
+			res.Read = append(res.Read, r.Path)
+			res.Checked[r.Path] |= SrcContent
+		case errors.Is(err, rules.ErrTooBig):
+			problem(r, "content", err)
+			res.Partial = append(res.Partial, r.Path)
+		default:
 			problem(r, "content", err)
 			res.Failed = append(res.Failed, r.Path)
-		} else {
-			res.Read = append(res.Read, r.Path)
 		}
 		for _, h := range hits {
 			if (h.Kind == rules.Flow || h.Kind == rules.Sched) && (ours || !runs(f.Kind(), h.Detail)) {

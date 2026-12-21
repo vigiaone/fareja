@@ -35,6 +35,9 @@ type Repo struct {
 	Default      string // default branch; empty when the repository is empty
 	Archive      string // URL of the default branch as a .tar.gz, empty when there is none
 	SizeKB       int64  // repository size, when the API gives it (0 = unknown)
+	// NoReleases and NoActions: the forge says the unit is off, so asking for it would only
+	// answer 404. Each 404 counts toward a WAF's bad-behavior ban of the scanner's address.
+	NoReleases, NoActions bool
 }
 
 // Upload is a file someone attached to an issue, a merge request or a release.

@@ -139,7 +139,11 @@ func TestForgejo(t *testing.T) {
 			{"id": 5, "owner": map[string]any{"login": "ana"}, "name": "my repo", "private": true, "mirror": true,
 				"original_url": "https://u:p@example.org/r.git", "default_branch": "dev/x", "size": 120,
 				"created_at": "2026-12-20T09:00:00Z", "updated_at": "2026-12-21T09:00:00Z"},
+			{"id": 6, "owner": map[string]any{"login": "ana"}, "name": "off", "empty": true, "has_releases": false, "has_actions": false},
 		}},
+		// the units are off: asking would be a 404 toward a WAF ban, so a request is a failure
+		"/api/v1/repos/ana/off/releases":      500,
+		"/api/v1/repos/ana/off/actions/tasks": 500,
 		"/api/v1/repos/ana/my%20repo/releases": []map[string]any{
 			{"assets": []map[string]any{{"uuid": "u-1", "name": "tool.zip", "size": 99}}},
 		},
@@ -166,10 +170,19 @@ func TestForgejo(t *testing.T) {
 	}
 
 	repos, err := f.Repos(ctx)
-	if err != nil || len(repos) != 1 {
+	if err != nil || len(repos) != 2 {
 		t.Fatalf("repos = %+v, %v", repos, err)
 	}
-	r := repos[0]
+	r, off := repos[0], repos[1]
+	if r.NoReleases || r.NoActions || !off.NoReleases || !off.NoActions || off.Archive != "" {
+		t.Errorf("units: %+v / %+v", r, off)
+	}
+	if ups, err := f.Uploads(ctx, off); err != nil || ups != nil {
+		t.Errorf("releases off: %+v, %v", ups, err)
+	}
+	if u, err := f.Usage(ctx, off, since); err != nil || u.Runs != 0 {
+		t.Errorf("actions off: %+v, %v", u, err)
+	}
 	if r.Path != "ana/my repo" || r.Visibility != "private" || r.ImportURL != "https://example.org/r.git" || r.SizeKB != 120 {
 		t.Errorf("repo = %+v", r)
 	}

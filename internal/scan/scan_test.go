@@ -24,6 +24,9 @@ type memForge struct {
 	usage    map[string]forge.Usage
 	opened   []string
 	failRepo string
+	failUp   string // its uploads answer an error
+	stopAt   string // cancels the round when this repository is opened
+	cancel   context.CancelFunc
 }
 
 func (m *memForge) Kind() string { return m.kind }
@@ -32,6 +35,9 @@ func (m *memForge) Accounts(context.Context, time.Time) ([]forge.Account, error)
 }
 func (m *memForge) Repos(context.Context) ([]forge.Repo, error) { return m.repos, nil }
 func (m *memForge) Uploads(_ context.Context, r forge.Repo) ([]forge.Upload, error) {
+	if r.Path == m.failUp {
+		return nil, errors.New("HTTP 403")
+	}
 	return m.uploads[r.Path], nil
 }
 func (m *memForge) Packages(context.Context, forge.Repo) ([]forge.Package, error) { return nil, nil }
@@ -41,6 +47,9 @@ func (m *memForge) Usage(_ context.Context, r forge.Repo, _ time.Time) (forge.Us
 }
 func (m *memForge) OpenArchive(_ context.Context, r forge.Repo) (io.ReadCloser, error) {
 	m.opened = append(m.opened, r.Path)
+	if r.Path == m.stopAt {
+		m.cancel()
+	}
 	if r.Path == m.failRepo {
 		return nil, errors.New("HTTP 500")
 	}
@@ -103,9 +112,18 @@ func TestRound(t *testing.T) {
 	if strings.Join(f.opened, ",") != "ours/app,them/new,them/broken" {
 		t.Errorf("opened = %v", f.opened)
 	}
-	if strings.Join(res.Read, ",") != "ours/app,them/new" || strings.Join(res.Failed, ",") != "them/huge,them/broken" ||
+	if strings.Join(res.Read, ",") != "ours/app,them/new" || strings.Join(res.Failed, ",") != "them/broken" ||
+		strings.Join(res.TooBig, ",") != "them/huge" || res.Interrupted || len(res.All) != 6 ||
 		len(res.Problems) != 2 || len(res.NewRepos) != 1 || len(res.Accounts) != 1 {
 		t.Errorf("read=%v failed=%v problems=%v new=%d accounts=%d", res.Read, res.Failed, res.Problems, len(res.NewRepos), len(res.Accounts))
+	}
+	// what was checked in full: content only where it was read (or the repository is empty)
+	all := SrcUploads | SrcPackages | SrcSite | SrcUsage
+	for path, want := range map[string]Source{"ours/app": all | SrcContent, "them/new": all | SrcContent,
+		"them/quiet": all, "them/huge": all, "them/broken": all, "them/empty": all | SrcContent} {
+		if res.Checked[path] != want {
+			t.Errorf("checked %s = %05b, want %05b", path, res.Checked[path], want)
+		}
 	}
 	k := res.Findings[0].Key
 	if k != Key("forgejo", res.Findings[0].Kind, res.Findings[0].Repo, res.Findings[0].Detail) {
@@ -131,6 +149,32 @@ func TestRoundRead(t *testing.T) {
 		t.Errorf("opened = %v", f.opened)
 	}
 	_ = res
+}
+
+// TestRoundSourcesAndStop: a source that fails is not counted as checked, and a round stopped
+// midway returns what it found with Interrupted set.
+func TestRoundSourcesAndStop(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f := &memForge{kind: "forgejo", failUp: "a/one", stopAt: "a/one", cancel: cancel,
+		repos: []forge.Repo{{Path: "a/one", Archive: "x"}, {Path: "a/two", Archive: "x"}},
+		files: map[string]map[string]string{"a/one": {"m.sh": "xmrig -o x"}}}
+	res, err := Round(ctx, f, Options{})
+	if !errors.Is(err, context.Canceled) || res == nil || !res.Interrupted {
+		t.Fatalf("stopped round: %v %+v", err, res)
+	}
+	if res.Checked["a/one"]&SrcUploads != 0 {
+		t.Error("failed uploads counted as checked")
+	}
+	if len(res.Findings) != 1 || res.Findings[0].Kind != rules.Pat || len(res.Problems) != 1 {
+		t.Errorf("findings %+v problems %v", res.Findings, res.Problems)
+	}
+	if _, ok := res.Checked["a/two"]; ok || len(f.opened) != 1 {
+		t.Errorf("went on after the stop: %v", f.opened)
+	}
+	if SourceOf(Upload) != SrcUploads || SourceOf(Heavy) != SrcUsage || SourceOf(rules.PE) != SrcContent {
+		t.Error("SourceOf")
+	}
 }
 
 func TestCleanAndKey(t *testing.T) {

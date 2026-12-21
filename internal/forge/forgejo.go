@@ -74,7 +74,9 @@ type fjRepo struct {
 	UpdatedAt     string `json:"updated_at"`
 	DefaultBranch string `json:"default_branch"`
 	Empty         bool   `json:"empty"`
-	Size          int64  `json:"size"` // KB
+	Size          int64  `json:"size"`         // KB
+	HasReleases   *bool  `json:"has_releases"` // nil on a forge that does not say
+	HasActions    *bool  `json:"has_actions"`
 }
 
 func (f *Forgejo) Repos(ctx context.Context) ([]Repo, error) {
@@ -90,7 +92,8 @@ func (f *Forgejo) Repos(ctx context.Context) ([]Repo, error) {
 		}
 		for _, x := range res.Data {
 			r := Repo{ID: strconv.FormatInt(x.ID, 10), Path: x.Owner.Login + "/" + x.Name, Visibility: "public",
-				Created: parseTime(x.CreatedAt), LastActivity: parseTime(x.UpdatedAt), SizeKB: x.Size}
+				Created: parseTime(x.CreatedAt), LastActivity: parseTime(x.UpdatedAt), SizeKB: x.Size,
+				NoReleases: x.HasReleases != nil && !*x.HasReleases, NoActions: x.HasActions != nil && !*x.HasActions}
 			switch {
 			case x.Private:
 				r.Visibility = "private"
@@ -126,6 +129,9 @@ func (f *Forgejo) repo(r Repo, sub string) string {
 // Uploads: the files attached to releases. Files attached to issues have no listing in the API
 // (a known gap, see the README).
 func (f *Forgejo) Uploads(ctx context.Context, r Repo) ([]Upload, error) {
+	if r.NoReleases {
+		return nil, nil
+	}
 	var out []Upload
 	q := url.Values{"limit": {strconv.Itoa(fjPer)}}
 	err := pages(fjPer, func(p int) (int, error) {
@@ -161,6 +167,9 @@ func (f *Forgejo) Site(context.Context, Repo) (bool, error) { return false, nil 
 // counts until now.
 func (f *Forgejo) Usage(ctx context.Context, r Repo, since time.Time) (Usage, error) {
 	u := Usage{Repo: r.Path}
+	if r.NoActions {
+		return u, nil
+	}
 	var secs float64
 	q := url.Values{"limit": {strconv.Itoa(fjPer)}}
 	done := false
