@@ -3,6 +3,20 @@
 All notable changes to fareja. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/fareja:<version>-<build>`.
 
+## 0.2.1 — 2026-12-21
+
+- Upgrading from 0.1.0 on PostgreSQL now works: 0.2.0 changed a database step that 0.1.0 had
+  already run, so such a database never got the tables for rounds and findings. The step is back
+  as 0.1.0 shipped it, and a new one creates those tables (a database made by 0.2.0 already has
+  them and is left as is). The template's example tables (notes) are removed, on SQLite too.
+- A scheduled round over several forges is now one job per forge on the rounds page. Before, a
+  slow round over two forges could outlast the worker's hold on the job and be started again
+  while it was still running.
+- Why a round failed (no token, the forge could not be listed) is shown in Portuguese or
+  English, as the page is. In the API, a failed round's `error` is now a code (`no_token`,
+  `list_failed`) instead of an English sentence.
+- Built on goweb 0.28.0 (moved to open/base/goweb).
+
 ## 0.2.0 — 2026-12-21
 
 - Rounds on a schedule: the worker looks at every forge in the config file's new `forges:`
