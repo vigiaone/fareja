@@ -1,11 +1,15 @@
-// fareja is the starting point of our Go web apps: one static binary with a panel (server-rendered
-// pages in PT and EN, sign-in), an API, a worker and a YAML config file, on goweb. Its example
-// resource is notes. Replace this comment with what the app does. See README.md.
+// fareja looks at code forges (GitLab, Forgejo) for what nobody should host there: malware,
+// miners, stealers, phishing sites, executables and abuse of the shared CI runner. It reads them
+// only through their APIs, keeps what it finds with its history and shows it: one static binary
+// with a panel (server-rendered pages in PT and EN, sign-in), an API, a worker and a YAML config
+// file, on goweb. See README.md.
 //
 //	fareja                     the panel and the API (FAREJA_LISTEN)
 //	fareja worker [--once]     the background jobs (same image, its own container)
 //	fareja user ...            local accounts: add, passwd, level, disable, enable, totp-reset, delete, list
-//	fareja token ...           API tokens: add <name> [--days N] [--scope notes:write], list, revoke <id>
+//	fareja token ...           API tokens: add <name> [--days N] [--scope findings:write], list, revoke <id>
+//	fareja scan ...            one round over one forge, printed as JSON, nothing stored
+//	fareja exception ...       what is expected and not worth a look: add, list, delete
 //	fareja -healthcheck        probe the local server (the container healthcheck)
 package main
 
