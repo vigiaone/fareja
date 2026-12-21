@@ -59,7 +59,7 @@ those are not seen.
 ## Findings, rounds and exceptions
 
 The worker runs a **round** over every forge in the config file's `forges:` list, one after the
-other, once a day at midnight by default (the schedule is kept in the database and shown on
+other (one job per forge on `/rounds`), once a day at midnight by default (the schedule is kept in the database and shown on
 `/rounds`, where editors also run one forge or all of them now). A round reads the accounts and
 the repositories; a repository's content is read again only when it changed since its last full
 read. A round stopped by a shutdown keeps what it found and queues itself again.

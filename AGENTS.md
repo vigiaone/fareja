@@ -45,7 +45,7 @@ go run . worker                              # the jobs
 | `pages.go` | summary, findings, accounts, repositories, runner, rounds, exceptions (forms behind `Require` + `CSRF`) |
 | `api.go`, `openapi.yaml` | `/api/v1` on goweb's `api.Router`: health, summary, findings, rounds, ignore (`findings:write`); the contract, embedded |
 | `scancmd.go`, `exceptcmd.go` | `fareja scan` (one round printed, nothing stored) and `fareja exception add/list/delete` |
-| `worker.go` | `fareja worker`: goweb's `jobs.Runner`, a round over the forges (all, or the one in the payload), resumed after a shutdown |
+| `worker.go` | `fareja worker`: goweb's `jobs.Runner`, a round over all the forges queues one job per forge (payload = its name), each inside `workerLease`; resumed after a shutdown |
 | `report.go` | reporting to vigia and headless mode, off by default; removable (see rule 12) |
 | `i18n.go` | every text in pt and en; language from `?lang=`, cookie, Accept-Language, the file's `lang` |
 | `version.go` | version `X.Y.Z-BUILD` from `VERSION` + CI build number; releases from `CHANGELOG.md` |
@@ -99,7 +99,8 @@ Each rule: what, the goweb decision behind it, the best example among our apps.
 8. **Background work is in the worker, scheduled in the database** (goweb 0006; rastreia
    `worker.go`). `fareja worker`, same image, own container; `jobs.Runner` with a handler for the
    periodic and the daily kind; "run now" is `Enqueue(kind, jobs.ManualKey(kind), ...)`. Nothing
-   in cron; the panel never runs a job itself (`TestWorker`). Keep each job inside `workerLease`.
+   in cron; the panel never runs a job itself (`TestWorker`). Keep each job inside `workerLease`
+   (goweb never renews a lease): a round is one job per forge (`TestJobsFitTheLease`).
 9. **Notifications are not here.** When the app needs them, use goweb's `notify` the way
    rastreia does (channels on the web, the worker sends, each app formats its own text).
 10. **Security headers on every response**, errors, assets, sign-in and the API included: strict

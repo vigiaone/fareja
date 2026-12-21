@@ -25,9 +25,11 @@ import (
 // default below is written on the first tick, and "run now" on the rounds page queues a job the
 // next tick runs. Nothing is in cron. It reads the config file again between ticks.
 //
-// The periodic job is a round over every forge in the file, one after the other; a job whose
-// payload names a forge runs only that one. A round stopped by a shutdown queues itself again,
-// so a deploy in the middle of one does not lose the slot.
+// The periodic job (and "run now" for every forge) runs no round itself: it queues one job per
+// forge in the file, which the same tick then runs one after the other. Each job is one forge,
+// held for its own lease, so a long list of forges never outlasts workerLease (goweb jobs does
+// not renew a lease: a job past it is taken as dead and run again). A round stopped by a
+// shutdown queues itself again, so a deploy in the middle of one does not lose the slot.
 
 const (
 	jobRound = "round"   // the periodic job: a round over the forges
@@ -35,7 +37,7 @@ const (
 
 	workerTick   = 30 * time.Second
 	workerLease  = 3 * time.Hour    // a job longer than this is taken as dead and run again
-	forgeTimeout = 2 * time.Hour    // one forge's round; with two forges the lease still holds
+	forgeTimeout = 2 * time.Hour    // one forge's round, one job: kept well inside workerLease
 	readMargin   = time.Hour        // activity this much older than the last read still counts as new
 	repoTimeout  = 10 * time.Minute // reading one repository's archive
 )
@@ -144,48 +146,54 @@ func (w *worker) reload() {
 	}
 }
 
-// round is the periodic job: every forge in the file, or the one the payload names. One forge
-// failing does not stop the next. The result has counts only: what was found is on the pages,
-// and the forges' own words (which may carry names) go to the log.
+// round is the periodic job. Without a payload it queues one job per forge in the file and
+// returns; with one (a forge's name) it runs that forge's round. The result has counts only:
+// what was found is on the pages, and the forges' own words (which may carry names) go to the
+// log.
 func (w *worker) round(ctx context.Context, j *jobs.Job, _ jobs.Schedule) (string, bool) {
 	forges := w.config().Forges
-	if j.Payload != "" {
-		forges = slices.DeleteFunc(slices.Clone(forges), func(f forgeConfig) bool { return f.Name != j.Payload })
-		if len(forges) == 0 {
-			return "no forge named " + j.Payload + " in the config file", false
-		}
+	if j.Payload == "" {
+		return w.fanOut(j, forges)
 	}
-	if len(forges) == 0 {
-		return "no forges in the config file", true
+	i := slices.IndexFunc(forges, func(f forgeConfig) bool { return f.Name == j.Payload })
+	if i < 0 {
+		return "no forge named " + j.Payload + " in the config file", false
 	}
-	var lines []string
-	ok := true
-	for _, fc := range forges {
-		if ctx.Err() != nil {
-			break
-		}
-		r, err := w.roundOne(ctx, fc, j.CreatedBy)
-		if err != nil {
-			log.Printf("round %s: %v", fc.Name, err)
-			lines = append(lines, fc.Name+": database error (see the worker's log)")
-			ok = false
-			continue
-		}
-		lines = append(lines, r.describe())
-		if r.State != roundComplete {
-			ok = false
-		}
+	r, err := w.roundOne(ctx, forges[i], j.CreatedBy)
+	if err != nil {
+		log.Printf("round %s: %v", forges[i].Name, err)
+		return forges[i].Name + ": database error (see the worker's log)", false
 	}
+	line, ok := r.describe(), r.State == roundComplete
 	if ctx.Err() != nil { // stopped by a shutdown: queue it again for the next start
 		now := w.now()
 		key := fmt.Sprintf("%s@resume-%d", jobRound, j.ID)
 		if err := w.st.jobs.EnqueueWith(jobRound, key, j.Payload, "resume", now, now); err != nil && !errors.Is(err, jobs.ErrQueued) {
 			log.Printf("round: queue the resume: %v", err)
 		}
-		lines = append(lines, "stopped by a shutdown; queued again")
+		line += "\nstopped by a shutdown; queued again"
 		ok = false
 	}
-	return strings.Join(lines, "\n"), ok
+	return line, ok
+}
+
+// fanOut queues a job for each forge, keyed on the parent job so a parent run twice (its
+// worker died) does not queue them twice. The person or slot that asked is kept on each.
+func (w *worker) fanOut(j *jobs.Job, forges []forgeConfig) (string, bool) {
+	if len(forges) == 0 {
+		return "no forges in the config file", true
+	}
+	now := w.now()
+	var names []string
+	for _, fc := range forges {
+		key := fmt.Sprintf("%s@%d:%s", jobRound, j.ID, fc.Name)
+		if err := w.st.jobs.EnqueueWith(jobRound, key, fc.Name, j.CreatedBy, now, now); err != nil && !errors.Is(err, jobs.ErrQueued) {
+			log.Printf("round: queue %s: %v", fc.Name, err)
+			return "database error (see the worker's log)", false
+		}
+		names = append(names, fc.Name)
+	}
+	return "queued a round for " + strings.Join(names, ", "), true
 }
 
 // roundOne runs one forge's round and stores it. A forge that cannot be listed is a failed

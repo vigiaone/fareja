@@ -66,7 +66,7 @@ const twoForges = "timezone: UTC\nforges:\n" +
 	"  - {name: lab, kind: forgejo, url: https://forge.example, token_env: FAREJA_LAB}\n" +
 	"  - {name: down, kind: gitlab, url: https://down.example, token_env: FAREJA_DOWN}\n"
 
-// TestWorker: the first tick writes the default schedule and runs the due slot over every
+// TestWorker: the first tick writes the default schedule and runs the due slot, as one job per
 // forge (one failing does not stop the other); "run now" for one forge queues it once; the
 // next tick runs it; the job's result has counts, never the forge's own words.
 func TestWorker(t *testing.T) {
@@ -89,10 +89,12 @@ func TestWorker(t *testing.T) {
 	if err != nil || !ok || sc.EveryHours != 24 || sc.TZ != "UTC" {
 		t.Fatalf("schedule in the database: %v %v %+v", ok, err, sc)
 	}
-	js, _ := f.st.jobs.Jobs(10)
-	if len(js) != 1 || !strings.Contains(js[0].Result, "lab (first round): 1 repos, 1 read") || !strings.Contains(js[0].Result, "down: failed") ||
-		strings.Contains(js[0].Result, "secret") {
-		t.Fatalf("job: %+v", js)
+	js, _ := f.st.jobs.Jobs(10) // newest first: the slot's job queued one job per forge
+	if len(js) != 3 || js[2].UniqueKey != "round@2026-12-20T00:00:00Z" || js[2].Result != "queued a round for lab, down" ||
+		js[1].UniqueKey != "round@1:lab" || !strings.Contains(js[1].Result, "lab (first round): 1 repos, 1 read") || js[1].State != "done" ||
+		js[0].UniqueKey != "round@1:down" || !strings.Contains(js[0].Result, "down: failed") || js[0].State != "failed" ||
+		js[0].CreatedBy != "schedule" || strings.Contains(js[0].Result, "secret") {
+		t.Fatalf("jobs: %+v", js)
 	}
 	rounds, _, _ := f.st.rounds(ctx, "", 10, 0)
 	if len(rounds) != 2 {
@@ -125,6 +127,39 @@ func TestWorker(t *testing.T) {
 	}
 	if res := vw.post(vw.client, "/rounds", nil); res.StatusCode != 403 {
 		t.Errorf("viewer run now: %d", res.StatusCode)
+	}
+}
+
+// TestJobsFitTheLease: each job is one forge's round, which must end before goweb jobs takes
+// the job as dead (it never renews a lease); a round over every forge only queues those jobs,
+// once even when it runs again.
+func TestJobsFitTheLease(t *testing.T) {
+	if forgeTimeout+repoTimeout+30*time.Minute > workerLease {
+		t.Fatalf("forgeTimeout %v (+ storing it) does not fit in workerLease %v", forgeTimeout, workerLease)
+	}
+	f := newFixture(t, twoForges, "")
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	w := &worker{st: f.st, cfg: f.s.cfg, now: func() time.Time { return now }, logw: io.Discard,
+		open: func(forgeConfig) (forge.Forge, error) { t.Fatal("the parent job ran a round"); return nil, nil }}
+	parent := &jobs.Job{ID: 9, Kind: jobRound, CreatedBy: "local:ana"}
+	for range 2 { // run twice, as after a worker died: the forges are queued once
+		if res, ok := w.round(context.Background(), parent, jobs.Schedule{}); !ok || res != "queued a round for lab, down" {
+			t.Fatalf("fan out: %v %q", ok, res)
+		}
+	}
+	rows, err := f.st.db.Query(`SELECT payload, unique_key, created_by FROM jobs WHERE kind = 'round' ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var p, k, by string
+		rows.Scan(&p, &k, &by)
+		got = append(got, p+" "+k+" "+by)
+	}
+	if strings.Join(got, "|") != "lab round@9:lab local:ana|down round@9:down local:ana" {
+		t.Fatalf("queued: %q", got)
 	}
 }
 
