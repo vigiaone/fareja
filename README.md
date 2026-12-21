@@ -1,12 +1,16 @@
 # fareja
 
 
-One-line description of what fareja does and for whom.
+fareja looks at code forges (GitLab and Forgejo) for what nobody should host on them: malware,
+miners, stealers, phishing sites, executables, scheduled CI in someone else's repository and abuse
+of the shared runner. It reads each forge through its API with a read-only token, keeps what it
+finds with its history, and shows it on a panel and an API. For whoever runs a forge that other
+people use.
 
 ## Contents
 
 - [How it works](#how-it-works)
-- [Notes](#notes)
+- [Findings, rounds and exceptions](#findings-rounds-and-exceptions)
 - [Install](#install)
 - [API](#api)
 - [Architecture](#architecture)
@@ -23,8 +27,8 @@ Mastodon or OpenID Connect providers listed in the config file; each has a level
 
 | Level | Sees and does |
 |---|---|
-| `viewer` | the notes and the runs |
-| `editor` | adds and deletes notes, runs the job now |
+| `viewer` | the summary, findings, accounts, repositories, runner use, rounds and exceptions |
+| `editor` | ignores and reopens findings, adds and deletes exceptions, runs a round now |
 | `admin` | everything, and manages the local accounts (`/admin/users`) |
 
 Release notes are at `/release-notes` (and `/release-notes.json`).
@@ -52,12 +56,39 @@ FAREJA_T=... fareja scan -forge forgejo -url https://forge.example -token-env FA
 **Known gap:** Forgejo's API has no listing of files attached to issues, only to releases, so
 those are not seen.
 
-## Notes
+## Findings, rounds and exceptions
 
-The example resource. Viewers read the notes, editors add and delete them on `/notes`; the API
-does the same with tokens. Every day at midnight (in the config file's `timezone`) the worker
-counts them and records a summary; editors can run it now on `/runs`, which also shows the
-worker's last pulse, the schedule and the last jobs.
+The worker runs a **round** over every forge in the config file's `forges:` list, one after the
+other, once a day at midnight by default (the schedule is kept in the database and shown on
+`/rounds`, where editors also run one forge or all of them now). A round reads the accounts and
+the repositories; a repository's content is read again only when it changed since its last full
+read. A round stopped by a shutdown keeps what it found and queues itself again.
+
+What a round finds is kept with a stable key, never deleted:
+
+- **open** until someone **ignores** it, or an **exception** covers it;
+- **gone** when its source was checked again in full and it was not there (or its repository was
+  deleted). A source that failed this round, a repository too big to download, or a round that
+  stopped midway never makes a finding go away. Found again, it opens again.
+- **baseline** when it was already there the first time fareja looked at the forge: not news.
+  A repository that could not be read on that first round counts the same way on its first good
+  read.
+
+The summary (`/`) shows each forge's last round, what is open (serious first) and what is new.
+`/accounts` lists the accounts waiting for approval and the newest ones; `/repos` the
+repositories that appeared after the first round, and those not read in full; `/runner` the
+shared runner's use in the 24 hours before the last round.
+
+An **exception** is what is expected: one finding (from its line on `/findings`), a repository,
+or a group ending in `/`, optionally only one kind and one forge. They are made on
+`/exceptions`, or on the server:
+
+```sh
+docker compose exec fareja /fareja exception add --forge gitlab --repo ops/fareja --reason "holds the patterns it looks for"
+docker compose exec fareja /fareja exception list
+```
+
+fareja's own repository needs one: its code holds the patterns it looks for.
 
 ## Install
 
@@ -73,16 +104,28 @@ cp fareja.env.example fareja.env       # the panel's two secrets
 mkdir -p config && cp config.example.yaml config/fareja.yaml
 ```
 
-Fill `.env` (`openssl rand -hex 24`) and `fareja.env` (two different `openssl rand -hex 32`).
+Fill `.env` (`openssl rand -hex 24`), `fareja.env` (two different `openssl rand -hex 32`) and,
+in `.env` too, the forges' tokens (`FAREJA_GITLAB_TOKEN`, `FAREJA_FORGEJO_TOKEN`): compose hands
+them to the worker only.
+
+**The tokens.** One per forge, of an administrator account, read only:
+
+- GitLab: a personal access token with `read_api` and `read_repository` (an administrator's, so it
+  sees every project and the accounts waiting for approval);
+- Forgejo: a token with `read:admin`, `read:repository`, `read:user` and `read:organization`.
+
+Try one before it goes in the file: `fareja scan` (above) runs a round and prints it.
 
 ### 2. The config file
 
 Everything fareja does is set in `config/fareja.yaml` (commented in
 [`config.example.yaml`](config.example.yaml)): `base_url`, the language and look, the time zone,
-your proxy's address, and who signs in (`auth:`). Unknown keys are refused, and secrets are
-never in it: a key ending in `_env` names the variable holding the value (put it in `fareja.env`).
-fareja reads the file again every minute; a file that doesn't parse is refused and the last good
-one stays in use.
+your proxy's address, who signs in (`auth:`) and the forges (`forges:`: name, kind, address, the
+variable with the token, your own groups, the runner limit, the largest repository to download).
+Unknown keys are refused, and secrets are never in it: a key ending in `_env` names the variable
+holding the value. fareja reads the file again every minute (a changed `forges:` counts from the
+next round); a file that doesn't parse is refused and the last good one stays in use. A forge's
+`name` keeps its history: renaming it starts it over.
 
 ### 3. Start
 
@@ -110,7 +153,7 @@ Everything the panel shows is under `/api/v1`, on goweb's API standard. The cont
 made on the server, printed once:
 
 ```sh
-docker compose exec fareja /fareja token add my-script --days 30 --scope read --scope notes:write
+docker compose exec fareja /fareja token add my-script --days 30 --scope read --scope findings:write
 docker compose exec fareja /fareja token list
 docker compose exec fareja /fareja token revoke <id>
 ```
@@ -118,19 +161,22 @@ docker compose exec fareja /fareja token revoke <id>
 | Route | Needs | What |
 |---|---|---|
 | `GET /api/v1/health` | token | database, worker and config file |
-| `GET /api/v1/notes` | token | the notes, newest first (`limit`, `offset`) |
-| `POST /api/v1/notes` | `notes:write` | add a note: `{"text": "..."}` |
-| `DELETE /api/v1/notes/{id}` | `notes:write` | delete a note |
+| `GET /api/v1/summary` | token | each forge, its last round and what is open |
+| `GET /api/v1/findings` | token | findings, newest first (`forge`, `state`, `kind`, `new`, `limit`, `offset`) |
+| `GET /api/v1/rounds` | token | rounds, newest first (`forge`, `limit`, `offset`) |
+| `POST /api/v1/findings/{id}/ignore` | `findings:write` | mark a finding as fine |
+| `DELETE /api/v1/findings/{id}/ignore` | `findings:write` | open it again |
 
 ```sh
-curl -s -H "Authorization: Bearer $TOKEN" https://fareja.example.org/api/v1/notes?limit=10
+curl -s -H "Authorization: Bearer $TOKEN" "https://fareja.example.org/api/v1/findings?new=true&limit=20"
 ```
 
 ## Architecture
 
 ```
 browser ──HTTPS──▶ reverse proxy ──▶ fareja (panel + API) ──▶ PostgreSQL (or a SQLite file)
-                                     fareja worker ──────────▶ same database (schedule, queue, summaries)
+                                     fareja worker ──────────▶ same database (schedule, queue, rounds)
+                                       └──HTTPS, GET only──▶ GitLab / Forgejo APIs (read-only tokens)
 config/fareja.yaml ──▶ both (read again every minute)
 ```
 
@@ -138,8 +184,9 @@ Go, one static binary, server-rendered pages without inline code, shared code fr
 [goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb) (sign-in, API, tokens, jobs, config,
 database) and the look from [open/gcn/ui](https://gitlab.gutocarvalho.net/open/gcn/ui).
 
-**Where data lives.** The database holds the notes, the summaries, the worker's schedule and
-queue, and the last good copy of the config file. The data directory (`/data`) holds the local
+**Where data lives.** The database holds the rounds, the findings with their history, the
+repositories and accounts seen, the runner's use, the exceptions, the worker's schedule and queue,
+and the last good copy of the config file. Nothing from a forge is written to disk. The data directory (`/data`) holds the local
 accounts (`users.json`), the API tokens (`tokens.json`, hashed) and the sessions ended by
 sign-out (`sessions.json`). Why the config is one file: [decision 0002](docs/decisions/0002-yaml-first-config.md).
 
@@ -155,7 +202,10 @@ gosec, semgrep, hadolint, yamllint, shellcheck and poutine inform). The image is
 from `main`. The tests run the real routes, templates and sign-in: security headers on every
 response and no inline code in any page, sign-in and CSRF on the forms, tokens and scopes on the
 API, the contract against the routes, the config file's reloading and last good copy, the
-worker's schedule and "run now", and accounts that take their tokens with them when removed.
+worker's schedule and "run now", a round stopped midway, accounts that take their tokens with them
+when removed, and the rounds' rules (baseline, gone only when checked, exceptions) on both
+databases. The forge readers run against fake forges; a request to a forge is always a GET, and a
+redirect is refused.
 
 The image is distroless, runs as nonroot with a read-only filesystem and no capabilities.
 

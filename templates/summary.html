@@ -1,0 +1,28 @@
+{{template "head" .}}
+<section class="hero">
+  <p class="kicker">{{.T.kicker}}</p>
+  <h1>{{.T.summary_title}}</h1>
+  <p class="lede">{{.T.summary_lede}}</p>
+</section>
+{{with .Data}}
+{{if not .Forges}}<div class="card"><p>{{$.T.no_forges}}</p></div>{{end}}
+{{range .Forges}}
+<div class="cat"><h2>{{.Name}} <span class="small mono">{{.Kind}}</span></h2><div class="rule"></div></div>
+<div class="tiles">
+  <div class="tile"><div class="lab">{{$.T.tile_open}}</div><div class="val"><a href="/findings?forge={{.Name}}">{{.Count.Open}}</a></div></div>
+  <div class="tile"><div class="lab">{{$.T.tile_serious}}</div><div class="val">{{if .Count.Serious}}<a class="danger" href="/findings?forge={{.Name}}">{{.Count.Serious}}</a>{{else}}0{{end}}</div></div>
+  <div class="tile"><div class="lab">{{$.T.tile_new}}</div><div class="val"><a href="/findings?forge={{.Name}}&amp;new=1">{{.Count.New}}</a></div></div>
+  <div class="tile"><div class="lab">{{$.T.tile_pending}}</div><div class="val"><a href="/accounts?forge={{.Name}}">{{.Count.Pending}}</a></div></div>
+  <div class="tile"><div class="lab">{{$.T.tile_new_repos}}</div><div class="val"><a href="/repos?forge={{.Name}}">{{.Count.NewRepos}}</a></div></div>
+</div>
+<div class="card">
+  {{with .Last}}{{if .ID}}
+  <p class="small">{{$.T.last_round}}: {{when .Started $.TZ $.Lang}} · <span class="pill {{if eq .State "complete"}}ok{{else if eq .State "failed"}}danger{{else}}warn{{end}}">{{index $.T (print "state_" .State)}}</span>
+  · {{.Repos}} {{$.T.w_repos}} · {{.Read}} {{$.T.w_read}}{{if .Failed}} · {{.Failed}} {{$.T.w_failed}}{{end}}{{if .TooBig}} · {{.TooBig}} {{$.T.w_too_big}}{{end}} · {{.Seconds}} s{{if .Seed}} · {{$.T.first_round}}{{end}}</p>
+  {{else}}<p class="small">{{$.T.never_ran}}</p>{{end}}{{end}}
+  {{$name := .Name}}{{if .Count.ByKind}}<p>{{range $k, $n := .Count.ByKind}}<a class="pill {{if index $.Data.Serious $k}}danger{{else}}info{{end}}" href="/findings?forge={{$name}}&amp;kind={{$k}}">{{$k}} {{$n}}</a> {{end}}</p>{{end}}
+</div>
+{{end}}
+{{if .Others}}<p class="small">{{$.T.forges_gone}}: {{range .Others}}<span class="mono">{{.}}</span> {{end}}</p>{{end}}
+{{end}}
+{{template "foot" .}}

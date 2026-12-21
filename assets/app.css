@@ -2,6 +2,17 @@
 form.inline{display:inline}
 .field{margin:0 0 12px}
 .field label{display:block;font-family:var(--mono);font-size:.7rem;letter-spacing:.1em;text-transform:uppercase;color:var(--text-dim);margin:0 0 6px}
-.field textarea{width:100%;box-sizing:border-box;font:inherit;resize:vertical}
-.field.bad textarea{border-color:var(--warn)}
-.note{white-space:pre-wrap;overflow-wrap:anywhere}
+.field input,.field select{width:100%;box-sizing:border-box;font:inherit}
+.row{display:flex;gap:16px;flex-wrap:wrap}
+.row .field{flex:1 1 200px}
+.filters{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px}
+.filters label{font-size:.85rem;color:var(--text-dim)}
+.wrap{overflow-wrap:anywhere;word-break:break-word}
+.pre{white-space:pre-line}
+.bad{color:var(--warn)}
+td.actions{white-space:nowrap}
+td.actions input{width:9em;font:inherit}
+.tile .val a.danger{color:var(--danger)}
+/* a card holding text or a form, not a table */
+.card>p,.card>form{margin:0;padding:16px 20px}
+.card>p+p{padding-top:0}

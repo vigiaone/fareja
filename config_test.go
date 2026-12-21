@@ -25,7 +25,7 @@ func TestEnv(t *testing.T) {
 
 func TestConfigFile(t *testing.T) {
 	c := defaultConfig()
-	if c.Lang != "en" || c.Family != defaultFamily || c.Notes.MaxLength != 500 || c.TimeZone != "America/Sao_Paulo" || c.Auth != nil {
+	if c.Lang != "en" || c.Family != defaultFamily || len(c.Forges) != 0 || c.TimeZone != "America/Sao_Paulo" || c.Auth != nil {
 		t.Fatalf("defaults: %+v", c)
 	}
 	example, err := os.ReadFile("config.example.yaml")
@@ -36,14 +36,14 @@ func TestConfigFile(t *testing.T) {
 		t.Fatalf("config.example.yaml: %v", err)
 	}
 	for body, want := range map[string]string{
-		"langg: pt\n":                         "langg",         // unknown key: strict
-		"lang: fr\n":                          "lang",          // checked value
-		"base_url: http://x.example\n":        "https",         // the cookies are Secure
-		"notes: {max_length: 0}\nnotes2: 1\n": "notes2",        // unknown key at the top
-		"notes: {max: 3}\n":                   "max",           // unknown key at depth
-		"timezone: Mars/Base\n":               "timezone",      // a real zone
-		"lang: en\n---\nlang: pt\n":           "more than one", // one document
-		"notes: {max_length: hunter2}\n":      "unmarshal",     // a wrong type, without echoing the value
+		"langg: pt\n":                  "langg",   // unknown key: strict
+		"lang: fr\n":                   "lang",    // checked value
+		"base_url: http://x.example\n": "https",   // the cookies are Secure
+		"forges: []\nforges2: 1\n":     "forges2", // unknown key at the top
+		"forges: [{name: a, kind: gitlab, url: https://x.test, token_env: FAREJA_T, max: 3}]\n": "max", // unknown key at depth
+		"timezone: Mars/Base\n":     "timezone",      // a real zone
+		"lang: en\n---\nlang: pt\n": "more than one", // one document
+		"forges: [{name: a, kind: gitlab, url: https://x.test, token_env: FAREJA_T, heavy_minutes: hunter2}]\n": "unmarshal", // a wrong type, without echoing the value
 	} {
 		_, err := parseConfig([]byte(body))
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -142,29 +142,69 @@ func TestReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(strings.Replace(good, "lang: pt", "lang: en\nnotes: {max_length: 42}", 1))
+	write(strings.Replace(good, "lang: pt", "lang: en\nforges: [{name: live, kind: forgejo, url: https://f.test, token_env: FAREJA_F}]", 1))
 	if changed, err := rl.Check(); !changed || err != nil {
 		t.Fatalf("change: %v %v", changed, err)
 	}
 	next, _ := rl.Current()
 	s.apply(next)
-	if got := s.settings(); got.lang != "en" || got.maxLength != 42 {
+	if got := s.settings(); got.lang != "en" || len(got.forges) != 1 || got.forges[0].Name != "live" {
 		t.Fatalf("live settings: %+v", got)
 	}
 	write("lang: [broken\n")
 	if _, err := rl.Check(); err == nil {
 		t.Fatal("a broken file was taken")
 	}
-	if cur, _ := rl.Current(); cur.Notes.MaxLength != 42 {
+	if cur, _ := rl.Current(); len(cur.Forges) != 1 {
 		t.Fatal("the good config did not stay")
 	}
 	// restart with the file still broken
 	_, c2, err := openConfig(path, lg)
-	if err != nil || c2.Notes.MaxLength != 42 {
+	if err != nil || len(c2.Forges) != 1 {
 		t.Fatalf("restart on the last good copy: %v %+v", err, c2)
 	}
 	ac2, err := authConfig(c2, dir)
 	if l, ok := localProvider(ac2); err != nil || !ok || l.ID != "team" {
 		t.Fatalf("sign-in from the last good copy: %v", err)
+	}
+}
+
+// TestForgesConfig: the forges: list is checked without its tokens, which only the worker reads.
+func TestForgesConfig(t *testing.T) {
+	ok := "forges:\n  - {name: lab, kind: gitlab, url: https://gitlab.test, token_env: FAREJA_LAB, trusted: [ours/], heavy_minutes: 0}\n" +
+		"  - {name: dev-2, kind: forgejo, url: http://127.0.0.1:3000, token_env: FAREJA_DEV}\n"
+	c, err := parseConfig([]byte(ok))
+	if err != nil || len(c.Forges) != 2 {
+		t.Fatalf("good list: %v", err)
+	}
+	if c.Forges[0].heavy() != 0 || c.Forges[1].heavy() != defaultHeavyMinutes || c.Forges[1].maxRepoKB() != defaultMaxRepoMB*1024 {
+		t.Errorf("defaults: %+v", c.Forges)
+	}
+	if got := c.Forges[0].repoURL("ana/x"); got != "https://gitlab.test/ana/x" {
+		t.Errorf("repoURL = %q", got)
+	}
+	if _, err := c.Forges[0].client(func(string) string { return "" }); err == nil || !strings.Contains(err.Error(), "FAREJA_LAB") {
+		t.Errorf("an unset token: %v", err)
+	}
+	base := "{name: a, kind: gitlab, url: https://x.test, token_env: FAREJA_T}"
+	for entry, want := range map[string]string{
+		"{name: A, kind: gitlab, url: https://x.test, token_env: FAREJA_T}": "name",
+		base + ", " + base: "twice",
+		"{name: a, kind: github, url: https://x.test, token_env: FAREJA_T}":                    "kind",
+		"{name: a, kind: gitlab, url: http://x.test, token_env: FAREJA_T}":                     "https",
+		"{name: a, kind: gitlab, url: https://x.test/path, token_env: FAREJA_T}":               "url",
+		"{name: a, kind: gitlab, url: https://u:p@x.test, token_env: FAREJA_T}":                "url",
+		"{name: a, kind: gitlab, url: https://x.test, token_env: GITLAB_TOKEN}":                "FAREJA_",
+		"{name: a, kind: gitlab, url: https://x.test, token_env: glpat-abc}":                   "token_env",
+		"{name: a, kind: gitlab, url: https://x.test, token_env: FAREJA_T, trusted: [/]}":      "trusted",
+		"{name: a, kind: gitlab, url: https://x.test, token_env: FAREJA_T, heavy_minutes: -1}": "heavy_minutes",
+	} {
+		_, err := parseConfig([]byte("forges: [" + entry + "]\n"))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want an error naming %q", entry, err, want)
+		}
+		if err != nil && strings.Contains(err.Error(), "glpat") {
+			t.Errorf("the error echoes a value: %v", err)
+		}
 	}
 }

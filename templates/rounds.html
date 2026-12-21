@@ -1,0 +1,50 @@
+{{template "head" .}}
+<section class="hero">
+  <p class="kicker">{{.T.kicker}}</p>
+  <h1>{{.T.rounds_title}}</h1>
+  <p class="lede">{{.T.rounds_lede}}</p>
+</section>
+{{with .Data}}
+<div class="tiles">
+  <div class="tile"><div class="lab">{{$.T.worker_seen}}</div><div class="val small">{{when .WorkerSeen $.TZ $.Lang}}</div></div>
+  <div class="tile"><div class="lab">{{$.T.schedule}}</div><div class="val small">{{if .Schedule}}{{.Schedule}}{{else}}{{$.T.schedule_none}}{{end}}</div></div>
+</div>
+{{if .Queued}}<p><span class="pill ok">{{$.T.run_queued}}</span></p>{{end}}
+{{if .Already}}<p><span class="pill warn">{{$.T.run_already}}</span></p>{{end}}
+{{if $.Editor}}<form method="post" action="/rounds" class="filters">{{$.CSRF}}
+  <label>{{$.T.f_forge}} <select name="forge"><option value="">{{$.T.all}}</option>{{range .Forges}}<option value="{{.Name}}">{{.Name}}</option>{{end}}</select></label>
+  <button>{{$.T.run_now}}</button>
+</form>{{end}}
+<div class="cat"><h2>{{$.T.rounds_title}}</h2><div class="rule"></div></div>
+<div class="card">
+  {{if .Rounds}}
+  <table>
+    <thead><tr><th>{{$.T.col_forge}}</th><th>{{$.T.col_when}}</th><th>{{$.T.col_state}}</th><th>{{$.T.w_repos}}</th><th>{{$.T.w_read}}</th><th>{{$.T.col_new}}</th><th>{{$.T.col_gone}}</th><th>{{$.T.col_by}}</th></tr></thead>
+    <tbody>{{range .Rounds}}
+      <tr><td>{{.Forge}}{{if .Seed}} <span class="pill">{{$.T.first_round}}</span>{{end}}</td><td class="small">{{when .Started $.TZ $.Lang}} · {{.Seconds}} s</td>
+      <td><span class="pill {{if eq .State "complete"}}ok{{else if eq .State "failed"}}danger{{else}}warn{{end}}">{{index $.T (print "state_" .State)}}</span>{{if .Error}}<br><span class="small">{{.Error}}</span>{{end}}</td>
+      <td>{{.Repos}}</td><td class="small">{{.Read}}{{if .Failed}} · {{.Failed}} {{$.T.w_failed}}{{end}}{{if .TooBig}} · {{.TooBig}} {{$.T.w_too_big}}{{end}}{{if .Partial}} · {{.Partial}} {{$.T.w_partial}}{{end}}</td>
+      <td>{{.New}}</td><td>{{.Gone}}</td><td class="mono small">{{.By}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  {{else}}<p>{{$.T.nothing_yet}}</p>{{end}}
+</div>
+<div class="cat"><h2>{{$.T.jobs_title}}</h2><div class="rule"></div></div>
+<div class="card">
+  {{if .Jobs}}
+  <table>
+    <thead><tr><th>{{$.T.col_job}}</th><th>{{$.T.col_state}}</th><th>{{$.T.col_by}}</th><th>{{$.T.col_when}}</th><th>{{$.T.col_result}}</th></tr></thead>
+    <tbody>{{range .Jobs}}
+      <tr><td class="mono">{{.Kind}}{{if .Payload}} · {{.Payload}}{{end}}</td><td><span class="pill {{if eq .State "done"}}ok{{else if eq .State "failed"}}danger{{else}}info{{end}}">{{.State}}</span></td>
+      <td class="mono small">{{.CreatedBy}}</td><td class="small">{{when .RunAt $.TZ $.Lang}}</td><td class="small pre">{{.Result}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  {{else}}<p>{{$.T.nothing_yet}}</p>{{end}}
+</div>
+<dl class="legend">
+  <div><dt><span class="pill ok">{{$.T.state_complete}}</span></dt><dd>{{$.T.legend_complete}}</dd></div>
+  <div><dt><span class="pill warn">{{$.T.state_interrupted}}</span></dt><dd>{{$.T.legend_interrupted}}</dd></div>
+  <div><dt><span class="pill danger">{{$.T.state_failed}}</span></dt><dd>{{$.T.legend_round_failed}}</dd></div>
+</dl>
+{{end}}
+{{template "foot" .}}

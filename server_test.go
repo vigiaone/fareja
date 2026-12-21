@@ -16,7 +16,7 @@ import (
 var publicPaths = []string{"/", "/release-notes", "/release-notes.json", "/healthz", "/assets/style.css", "/nope", "/login", "/api-docs", "/api/v1/nope"}
 
 // signedIn are the pages behind sign-in.
-var signedIn = []string{"/notes", "/runs", "/account", "/api-docs"}
+var signedIn = []string{"/", "/findings", "/accounts", "/repos", "/runner", "/rounds", "/exceptions", "/account", "/api-docs"}
 
 // Every response carries the security headers, errors, assets, sign-in and the API included.
 func TestSecurityHeadersEverywhere(t *testing.T) {
@@ -75,7 +75,7 @@ func TestPagesHaveNothingInline(t *testing.T) {
 	for _, p := range []string{"/", "/release-notes", "/nope", "/login", "/api-docs"} {
 		check(f.anon, p)
 	}
-	f.post(f.client, "/notes", url.Values{"body": {"a note"}})
+	seedRounds(t, f.st)
 	for _, p := range signedIn {
 		check(f.client, p)
 	}
@@ -96,7 +96,7 @@ func TestPages(t *testing.T) {
 		t.Fatalf("404 page: %d", res.StatusCode)
 	}
 	// behind sign-in: signed out, the pages send to /login
-	for _, p := range []string{"/notes", "/runs"} {
+	for _, p := range signedIn[1:7] {
 		if res, _ := f.get(f.anon, p); res.StatusCode != http.StatusSeeOther && res.StatusCode != http.StatusFound {
 			t.Errorf("%s signed out: %d", p, res.StatusCode)
 		}
@@ -204,58 +204,17 @@ func TestFamily(t *testing.T) {
 	}
 }
 
-// TestNotesPages: viewers read, editors add and delete; forms need the CSRF check; a note too
-// long is refused with the form shown again.
-func TestNotesPages(t *testing.T) {
-	ed := newFixture(t, "notes: {max_length: 10}\n", "editor")
-	if res := ed.post(ed.client, "/notes", url.Values{"body": {"  first  "}}); res.StatusCode != 200 {
-		t.Fatalf("add: %d", res.StatusCode)
-	}
-	_, body := ed.get(ed.client, "/notes")
-	if !strings.Contains(body, ">first<") || !strings.Contains(body, "local:ana") {
-		t.Fatal("the note is not listed")
-	}
-	if res := ed.post(ed.client, "/notes", url.Values{"body": {"much too long here"}}); res.StatusCode != http.StatusUnprocessableEntity {
-		t.Fatalf("too long: %d", res.StatusCode)
-	}
-	// a post from another site is refused, whatever the session
-	req, _ := http.NewRequest("POST", ed.ts.URL+"/notes", strings.NewReader("body=x"))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Sec-Fetch-Site", "cross-site")
-	if res, _ := ed.do(ed.client, req); res.StatusCode != http.StatusForbidden {
-		t.Fatalf("cross-site post: %d", res.StatusCode)
-	}
-	ns, _, _ := ed.st.notes(t.Context(), 10, 0)
-	if len(ns) != 1 {
-		t.Fatalf("notes: %+v", ns)
-	}
-	if res := ed.post(ed.client, "/notes/999999/delete", nil); res.StatusCode != 404 {
-		t.Fatalf("delete missing: %d", res.StatusCode)
-	}
-	if res := ed.post(ed.client, "/notes/"+itoa(ns[0].ID)+"/delete", nil); res.StatusCode != 200 {
-		t.Fatalf("delete: %d", res.StatusCode)
-	}
-
-	vw := newFixture(t, "", "viewer")
-	if _, body := vw.get(vw.client, "/notes"); strings.Contains(body, `action="/notes"`) {
-		t.Error("a viewer sees the form")
-	}
-	if res := vw.post(vw.client, "/notes", url.Values{"body": {"x"}}); res.StatusCode != http.StatusForbidden {
-		t.Fatalf("viewer add: %d", res.StatusCode)
-	}
-}
-
 // TestLogoutEndsTheSession: after sign-out a copy of the session cookie no longer opens a page,
 // and the ended session is kept in <data dir>/sessions.json, so it stays ended after a restart
 // (goweb decision 0015).
 func TestLogoutEndsTheSession(t *testing.T) {
 	f := newFixture(t, "", "viewer")
 	copied := f.client.Jar.Cookies(mustURL(t, f.ts.URL))
-	if res, _ := f.get(f.client, "/notes"); res.StatusCode != 200 {
+	if res, _ := f.get(f.client, "/findings"); res.StatusCode != 200 {
 		t.Fatalf("before sign-out: %d", res.StatusCode)
 	}
 	f.post(f.client, "/logout", nil)
-	req, _ := http.NewRequest("GET", f.ts.URL+"/notes", nil)
+	req, _ := http.NewRequest("GET", f.ts.URL+"/findings", nil)
 	for _, c := range copied {
 		req.AddCookie(c)
 	}

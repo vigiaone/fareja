@@ -1,118 +1,157 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
+	"errors"
 	"io"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/pgkit"
+	"gitlab.gutocarvalho.net/open/gcn/goweb/jobs"
+	"gitlab.gutocarvalho.net/open/vigia/fareja/internal/forge"
 )
 
-// TestStore runs on SQLite and, with GOWEB_TEST_BACKEND=postgres, on PostgreSQL.
-func TestStore(t *testing.T) {
-	target := testDB(t, t.TempDir())
-	st, err := openStore(target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	ctx := context.Background()
-	at := time.Date(2026, 12, 20, 15, 4, 5, 999, time.FixedZone("x", -3*3600))
-	var ids []int64
-	for _, b := range []string{"a", "b", "c"} {
-		n, err := st.addNote(ctx, b, "local:ana", at)
-		if err != nil || n.ID == 0 {
-			t.Fatalf("add: %v %+v", err, n)
-		}
-		ids = append(ids, n.ID)
-	}
-	ns, total, err := st.notes(ctx, 2, 0)
-	if err != nil || total != 3 || len(ns) != 2 || ns[0].Body != "c" || !ns[0].CreatedAt.Equal(at.Truncate(time.Second)) || ns[0].CreatedAt.Location() != time.UTC {
-		t.Fatalf("list: %v %d %+v", err, total, ns)
-	}
-	if err := st.deleteNote(ctx, ids[0]); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.deleteNote(ctx, ids[0]); err != errNotFound {
-		t.Fatalf("delete twice: %v", err)
-	}
-	if last, err := st.lastSummary(ctx); err != nil || !last.IsZero() {
-		t.Fatalf("no summary yet: %v %v", last, err)
-	}
-	if err := st.addSummary(ctx, summary{At: at, Notes: 2, By: "schedule"}); err != nil {
-		t.Fatal(err)
-	}
-	if last, err := st.lastSummary(ctx); err != nil || !last.Equal(at.Truncate(time.Second)) {
-		t.Fatalf("last summary: %v %v", last, err)
-	}
-	// a later version appends a step: the same database opens, keeps its data, gains the step
-	sqliteSchema = append(slices.Clone(sqliteSchema), `CREATE TABLE IF NOT EXISTS later (id INTEGER)`)
-	pgMigrations = append(slices.Clone(pgMigrations), pgkit.Migration{Name: "app-2", SQL: `CREATE TABLE later (id INTEGER)`})
-	t.Cleanup(func() {
-		sqliteSchema, pgMigrations = sqliteSchema[:len(sqliteSchema)-1], pgMigrations[:len(pgMigrations)-1]
-	})
-	st3, err := openStore(target)
-	if err != nil {
-		t.Fatalf("reopen with a new step: %v", err)
-	}
-	defer st3.Close()
-	if _, err := st3.db.Exec(`INSERT INTO later (id) VALUES (1)`); err != nil {
-		t.Fatalf("the new step did not run: %v", err)
-	}
+// fakeForge is a forge in memory: repositories with their files.
+type fakeForge struct {
+	kind   string
+	files  map[string]map[string]string // repo path -> name -> body
+	fail   bool                         // the listing fails
+	cancel context.CancelFunc           // called when the first archive is opened
 }
 
-// TestWorker: the first tick writes the default schedule to the database; "run now" from the
-// runs page queues one job (twice is refused), and the next tick runs it and records a summary.
+func (f *fakeForge) Kind() string { return f.kind }
+func (f *fakeForge) Accounts(context.Context, time.Time) ([]forge.Account, error) {
+	return []forge.Account{{Name: "someone", Pending: true, State: "pending"}}, nil
+}
+func (f *fakeForge) Repos(context.Context) ([]forge.Repo, error) {
+	if f.fail {
+		return nil, errors.New("HTTP 502 from ana's secret proxy")
+	}
+	var out []forge.Repo
+	for p := range f.files {
+		out = append(out, forge.Repo{Path: p, Archive: "x", LastActivity: time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)})
+	}
+	return out, nil
+}
+func (f *fakeForge) Uploads(context.Context, forge.Repo) ([]forge.Upload, error)   { return nil, nil }
+func (f *fakeForge) Packages(context.Context, forge.Repo) ([]forge.Package, error) { return nil, nil }
+func (f *fakeForge) Site(context.Context, forge.Repo) (bool, error)                { return false, nil }
+func (f *fakeForge) Usage(_ context.Context, r forge.Repo, _ time.Time) (forge.Usage, error) {
+	return forge.Usage{Repo: r.Path}, nil
+}
+func (f *fakeForge) OpenArchive(_ context.Context, r forge.Repo) (io.ReadCloser, error) {
+	if f.cancel != nil {
+		f.cancel()
+	}
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	for name, body := range f.files[r.Path] {
+		tw.WriteHeader(&tar.Header{Name: "top/" + name, Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg})
+		tw.Write([]byte(body))
+	}
+	tw.Close()
+	zw.Close()
+	return io.NopCloser(&buf), nil
+}
+
+const twoForges = "timezone: UTC\nforges:\n" +
+	"  - {name: lab, kind: forgejo, url: https://forge.example, token_env: FAREJA_LAB}\n" +
+	"  - {name: down, kind: gitlab, url: https://down.example, token_env: FAREJA_DOWN}\n"
+
+// TestWorker: the first tick writes the default schedule and runs the due slot over every
+// forge (one failing does not stop the other); "run now" for one forge queues it once; the
+// next tick runs it; the job's result has counts, never the forge's own words.
 func TestWorker(t *testing.T) {
-	f := newFixture(t, "timezone: UTC\n", "editor")
-	f.post(f.client, "/notes", url.Values{"body": {"one"}})
+	f := newFixture(t, twoForges, "editor")
 	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
-	f.s.now = clock // "run now" is queued for the page's now
-	w := &worker{st: f.st, cfg: f.s.cfg, now: clock, logw: io.Discard}
+	f.s.now = clock
+	lab := &fakeForge{kind: "forgejo", files: map[string]map[string]string{"ana/x": {"m.sh": "xmrig -o pool"}}}
+	w := &worker{st: f.st, cfg: f.s.cfg, now: clock, logw: io.Discard, open: func(fc forgeConfig) (forge.Forge, error) {
+		if fc.Name == "lab" {
+			return lab, nil
+		}
+		return &fakeForge{kind: "gitlab", fail: true}, nil
+	}}
 	ctx := context.Background()
-	if !w.runner().TickOnce(ctx) { // the 00:00 slot of today is due: it runs
-		t.Fatal("first tick")
+	if w.runner().TickOnce(ctx) { // the 00:00 slot is due; the "down" forge fails, so the job fails
+		t.Fatal("first tick should report the failed forge")
 	}
 	sc, ok, err := f.st.jobs.Schedule()
 	if err != nil || !ok || sc.EveryHours != 24 || sc.TZ != "UTC" {
 		t.Fatalf("schedule in the database: %v %v %+v", ok, err, sc)
 	}
-	if res := f.post(f.client, "/runs", nil); res.StatusCode != 200 || !strings.Contains(res.Request.URL.RawQuery, "queued=1") {
+	js, _ := f.st.jobs.Jobs(10)
+	if len(js) != 1 || !strings.Contains(js[0].Result, "lab (first round): 1 repos, 1 read") || !strings.Contains(js[0].Result, "down: failed") ||
+		strings.Contains(js[0].Result, "secret") {
+		t.Fatalf("job: %+v", js)
+	}
+	rounds, _, _ := f.st.rounds(ctx, "", 10, 0)
+	if len(rounds) != 2 {
+		t.Fatalf("rounds: %+v", rounds)
+	}
+	if res := f.post(f.client, "/rounds", url.Values{"forge": {"lab"}}); res.StatusCode != 200 || !strings.Contains(res.Request.URL.RawQuery, "queued=1") {
 		t.Fatalf("run now: %d", res.StatusCode)
 	}
-	if res := f.post(f.client, "/runs", nil); !strings.Contains(res.Request.URL.RawQuery, "queued=again") {
+	if res := f.post(f.client, "/rounds", url.Values{"forge": {"lab"}}); !strings.Contains(res.Request.URL.RawQuery, "queued=again") {
 		t.Fatal("a second run now was queued")
 	}
+	if res := f.post(f.client, "/rounds", url.Values{"forge": {"nope"}}); res.StatusCode != 422 {
+		t.Fatalf("run now for a forge not in the file: %d", res.StatusCode)
+	}
+	lab.files["bob/y"] = map[string]string{"z.sh": "stratum+tcp://pool"}
 	now = now.Add(time.Minute)
 	if !w.runner().TickOnce(ctx) {
-		t.Fatal("second tick")
+		t.Fatal("second tick: only lab runs, and it works")
 	}
-	sms, _ := f.st.summaries(ctx, 10)
-	if len(sms) != 2 || sms[0].By != "local:ana" || sms[0].Notes != 1 || sms[1].By != "schedule" {
-		t.Fatalf("summaries: %+v", sms)
+	r, _, _ := f.st.rounds(ctx, "lab", 1, 0)
+	if len(r) != 1 || r[0].By != "local:ana" || r[0].New != 1 || r[0].NewRepos != 1 || r[0].Seed {
+		t.Fatalf("manual round: %+v", r)
 	}
-	js, _ := f.st.jobs.Jobs(10)
-	if len(js) != 2 || js[0].State != "done" || js[0].Result != "1 notes" {
-		t.Fatalf("jobs: %+v", js)
+	if _, body := f.get(f.client, "/rounds"); !strings.Contains(body, "1 new findings") || !strings.Contains(body, `action="/rounds"`) {
+		t.Fatal("the rounds page")
 	}
-	if _, body := f.get(f.client, "/runs"); !strings.Contains(body, "1 notes") || !strings.Contains(body, `action="/runs"`) {
-		t.Fatal("the runs page")
-	}
-	// a viewer sees the page but can't run
-	vw := newFixture(t, "", "viewer")
-	if _, body := vw.get(vw.client, "/runs"); strings.Contains(body, `action="/runs"`) {
+	vw := newFixture(t, twoForges, "viewer")
+	if _, body := vw.get(vw.client, "/rounds"); strings.Contains(body, `action="/rounds"`) {
 		t.Error("a viewer sees run now")
 	}
-	if res := vw.post(vw.client, "/runs", nil); res.StatusCode != 403 {
+	if res := vw.post(vw.client, "/rounds", nil); res.StatusCode != 403 {
 		t.Errorf("viewer run now: %d", res.StatusCode)
+	}
+}
+
+// TestRoundResumes: a round stopped by a shutdown stores what it found and queues itself again.
+func TestRoundResumes(t *testing.T) {
+	f := newFixture(t, twoForges, "")
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	lab := &fakeForge{kind: "forgejo", cancel: cancel, files: map[string]map[string]string{"ana/x": {"m.sh": "xmrig -o pool"}, "ana/y": {}}}
+	w := &worker{st: f.st, cfg: f.s.cfg, now: func() time.Time { return now }, logw: io.Discard,
+		open: func(forgeConfig) (forge.Forge, error) { return lab, nil }}
+	res, ok := w.round(ctx, &jobs.Job{ID: 7, Kind: jobRound, Payload: "lab", CreatedBy: "schedule"}, jobs.Schedule{})
+	if ok || !strings.Contains(res, "queued again") {
+		t.Fatalf("stopped round: %v %q", ok, res)
+	}
+	rs, _, _ := f.st.rounds(context.Background(), "lab", 1, 0)
+	if len(rs) != 1 || rs[0].State != roundInterrupted {
+		t.Fatalf("stored: %+v", rs)
+	}
+	var payload, key, by string
+	if err := f.st.db.QueryRow(`SELECT payload, unique_key, created_by FROM jobs WHERE kind = 'round'`).Scan(&payload, &key, &by); err != nil ||
+		payload != "lab" || key != "round@resume-7" || by != "resume" {
+		t.Fatalf("resume job: %v %q %q %q", err, payload, key, by)
+	}
+	if res, ok := w.round(context.Background(), &jobs.Job{Payload: "nope"}, jobs.Schedule{}); ok || !strings.Contains(res, "no forge named") {
+		t.Errorf("unknown forge: %v %q", ok, res)
 	}
 }
 
@@ -147,7 +186,7 @@ func TestUserCLI(t *testing.T) {
 	if toks, _ := tk.Owned("team:ana"); len(toks) != 0 {
 		t.Fatalf("the deleted account's tokens survived: %+v", toks)
 	}
-	out, err := run("token", "add", "bot", "--days", "1", "--scope", scopeNotes)
+	out, err := run("token", "add", "bot", "--days", "1", "--scope", scopeFindings)
 	if err != nil || !strings.HasPrefix(out, appName+"_") {
 		t.Fatalf("token add: %v", err)
 	}
@@ -157,3 +196,32 @@ func TestUserCLI(t *testing.T) {
 }
 
 func writeFile(path, body string) error { return os.WriteFile(path, []byte(body), 0o600) }
+
+// TestExceptionCLI: `fareja exception` adds, lists and deletes, with the panel's checks.
+func TestExceptionCLI(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/" + appName + ".yaml"
+	if err := writeFile(path, labForge); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(envPrefix+"_CONFIG", path)
+	t.Setenv(envPrefix+"_DATA_DIR", dir)
+	t.Setenv(envPrefix+"_DB", testDB(t, dir))
+	var out bytes.Buffer
+	if err := runException([]string{"add", "--forge", "lab", "--repo", "ops/fareja", "--reason", "holds the patterns"}, &out); err != nil ||
+		!strings.Contains(out.String(), "exception 1 added") {
+		t.Fatalf("add: %v %q", err, out.String())
+	}
+	for _, bad := range [][]string{{"add", "--reason", "x"}, {"add", "--repo", "a/", "--forge", "nope", "--reason", "x"}, {"nope"}, {"delete", "x"}} {
+		if err := runException(bad, io.Discard); err == nil {
+			t.Errorf("%v: no error", bad)
+		}
+	}
+	out.Reset()
+	if err := runException([]string{"list"}, &out); err != nil || !strings.Contains(out.String(), "repo=ops/fareja") || !strings.Contains(out.String(), "kind=*") {
+		t.Fatalf("list: %v %q", err, out.String())
+	}
+	if err := runException([]string{"delete", "1"}, io.Discard); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+}

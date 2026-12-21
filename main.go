@@ -79,6 +79,12 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "exception":
+			if err := runException(os.Args[2:], os.Stdout); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			os.Exit(0)
 		case "user", "token":
 			if err := runCLI(os.Args[1], os.Args[2:], os.Stdin, os.Stdout); err != nil {
 				fmt.Fprintln(os.Stderr, err)

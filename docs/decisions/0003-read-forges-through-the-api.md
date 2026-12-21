@@ -23,8 +23,13 @@ token of an administrator account (GET only, redirects refused so the token stay
 The content of a repository is read from the forge's own `.tar.gz` of its default branch,
 streamed and read in memory with caps (archive size, file size, hits per kind); nothing from
 someone else's repository is written to disk. A repository is read again only when its activity
-is newer than its last full read (minus a margin, because GitLab updates `last_activity_at` about
-once an hour), so a repository that failed is tried again.
+is newer than its last full read, minus an hour of margin: a forge may update its activity time
+lazily, so a push just before a round could look older than it is. The read counts from the start
+of the round that made it, and a repository that failed is tried again next round.
+
+What the forge's listing says is off (Forgejo's `has_releases`, `has_actions`) is not asked for:
+the answer would be a 404, and a WAF in front of the forge may ban the scanner's address after a
+burst of them.
 
 Checks that need the host itself (the shared CI runner's processes, containers and firewall) stay
 outside the API reader: they come from a small command on that host, called the way the old

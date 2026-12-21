@@ -1,0 +1,45 @@
+{{template "head" .}}
+<section class="hero">
+  <p class="kicker">{{.T.kicker}}</p>
+  <h1>{{.T.findings_title}}</h1>
+  <p class="lede">{{.T.findings_lede}}</p>
+</section>
+{{with .Data}}
+<form method="get" action="/findings" class="filters">
+  <label>{{$.T.f_forge}} <select name="forge"><option value="">{{$.T.all}}</option>{{range .Forges}}<option value="{{.Name}}"{{if eq .Name $.Data.Filter.Forge}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <label>{{$.T.f_state}} <select name="state">{{range .States}}<option value="{{.}}"{{if eq . $.Data.Filter.State}} selected{{end}}>{{index $.T (print "fs_" .)}}</option>{{end}}</select></label>
+  <label>{{$.T.f_kind}} <select name="kind"><option value="">{{$.T.all}}</option>{{range .Kinds}}<option value="{{.}}"{{if eq . $.Data.Filter.Kind}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+  <label><input type="checkbox" name="new" value="1"{{if .Filter.New}} checked{{end}}> {{$.T.f_new}}</label>
+  <button class="secondary">{{$.T.filter}}</button>
+</form>
+{{if .Done}}<p><span class="pill ok">{{index $.T .Done}}</span></p>{{end}}
+<div class="cat"><h2>{{$.T.findings_title}} · {{.Total}}</h2><div class="rule"></div></div>
+<div class="card">
+  {{if .Findings}}
+  <table>
+    <thead><tr><th>{{$.T.col_kind}}</th><th>{{$.T.col_repo}}</th><th>{{$.T.col_detail}}</th><th>{{$.T.col_first}}</th><th>{{$.T.col_state}}</th>{{if $.Editor}}<th></th>{{end}}</tr></thead>
+    <tbody>{{range .Findings}}
+      <tr>
+        <td><span class="pill {{if .Serious}}danger{{else}}info{{end}}">{{.Kind}}</span></td>
+        <td class="mono small wrap">{{if .URL}}<a href="{{.URL}}" rel="noopener noreferrer">{{.Repo}}</a>{{else}}{{.Repo}}{{end}}<br><span class="small">{{.Forge}}</span></td>
+        <td class="mono small wrap">{{.Detail}}</td>
+        <td class="small">{{when .FirstSeen $.TZ $.Lang}}{{if .Baseline}}<br><span class="pill">{{$.T.baseline}}</span>{{end}}</td>
+        <td class="small">{{index $.T (print "fs_" .State)}}{{if .IgnoredBy}}<br><span class="mono">{{.IgnoredBy}}</span>{{end}}</td>
+        {{if $.Editor}}<td class="actions">
+          {{if eq .State "open" "excepted"}}<form method="post" action="/findings/{{.ID}}/ignore" class="inline">{{$.CSRF}}<input type="hidden" name="back" value="{{$.Data.Back}}"><button class="secondary">{{$.T.ignore}}</button></form>{{end}}
+          {{if eq .State "ignored"}}<form method="post" action="/findings/{{.ID}}/reopen" class="inline">{{$.CSRF}}<input type="hidden" name="back" value="{{$.Data.Back}}"><button class="secondary">{{$.T.reopen}}</button></form>{{end}}
+          {{if eq .State "open"}}<form method="post" action="/findings/{{.ID}}/except" class="inline">{{$.CSRF}}<input type="hidden" name="back" value="{{$.Data.Back}}"><input name="reason" maxlength="300" placeholder="{{$.T.reason}}" required aria-label="{{$.T.reason}}"><button class="secondary">{{$.T.except}}</button></form>{{end}}
+        </td>{{end}}
+      </tr>
+    {{end}}</tbody>
+  </table>
+  {{else}}<p>{{$.T.findings_empty}}</p>{{end}}
+</div>
+{{if or .Prev .Next}}<p>{{if .Prev}}<a class="btn secondary" href="/findings?{{.Prev}}">{{$.T.prev}}</a>{{end}} {{if .Next}}<a class="btn secondary" href="/findings?{{.Next}}">{{$.T.next}}</a>{{end}}</p>{{end}}
+<dl class="legend">
+  <div><dt><span class="pill danger">PE</span> <span class="pill danger">PAT</span> <span class="pill danger">BIN</span> <span class="pill danger">REL</span> <span class="pill danger">PAGES</span></dt><dd>{{$.T.legend_serious}}</dd></div>
+  <div><dt><span class="pill info">WF</span> <span class="pill info">SCHED</span> <span class="pill info">PKG</span> <span class="pill info">HEAVY</span></dt><dd>{{$.T.legend_other}}</dd></div>
+  <div><dt><span class="pill">{{$.T.baseline}}</span></dt><dd>{{$.T.legend_baseline}}</dd></div>
+</dl>
+{{end}}
+{{template "foot" .}}

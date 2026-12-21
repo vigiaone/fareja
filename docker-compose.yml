@@ -43,17 +43,21 @@ services:
     image: ${FAREJA_IMAGE:-registry.gutocarvalho.net/images/fareja:latest}
     container_name: fareja-worker
     command: ["worker"]
-    stop_grace_period: 2m  # let a running job finish
+    stop_grace_period: 2m  # a round stops, stores what it found and queues itself again
     healthcheck:
-      disable: true  # no server here (unless headless, report.go); the runs page shows its pulse
+      disable: true  # no server here (unless headless, report.go); the rounds page shows its pulse
     environment:
       FAREJA_DB: postgres://fareja:${FAREJA_DB_PASSWORD}@postgres:5432/fareja?sslmode=disable
       FAREJA_CONFIG: /etc/fareja/fareja.yaml
+      # the forges' read-only tokens, as the file's forges[].token_env names them; only the
+      # worker holds them, never the panel
+      FAREJA_GITLAB_TOKEN: ${FAREJA_GITLAB_TOKEN:-}
+      FAREJA_FORGEJO_TOKEN: ${FAREJA_FORGEJO_TOKEN:-}
       # only when the config file sets vigia_central (report.go):
       # VIGIA_CENTRAL_TOKEN: ${VIGIA_CENTRAL_TOKEN:?set it in .env}
     volumes:
       - ./config:/etc/fareja:ro
-    mem_limit: 128m
+    mem_limit: 256m  # archives are read as a stream; one file at a time is held, at most 2 MiB
     depends_on:
       postgres: {condition: service_healthy}
 

@@ -1,0 +1,4 @@
+{{define "forgesel"}}{{if gt (len .Data.Forges) 1}}<form method="get" action="{{.Path}}" class="filters">
+  <label>{{.T.f_forge}} <select name="forge"><option value="">{{.T.all}}</option>{{range .Data.Forges}}<option value="{{.Name}}"{{if eq .Name $.Data.Forge}} selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+  <button class="secondary">{{.T.filter}}</button>
+</form>{{end}}{{end}}

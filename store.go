@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"slices"
@@ -18,39 +17,202 @@ import (
 // The data lives in PostgreSQL or in one SQLite file (goweb decision 0010): FAREJA_DB is a
 // postgres:// DSN or a file path. The SQL is written once with "?" placeholders, rebound for
 // PostgreSQL (dbkit.Rebind). Times are UTC text (dbkit.TimeLayout) on both, TIMESTAMPTZ columns
-// on PostgreSQL, read back with dbkit.ParseTime.
+// on PostgreSQL, read back with dbkit.ParseTime. Flags are 0/1 integers on both.
+//
+// What is kept, per forge (its name in the file):
+//   - rounds: one row per round, with its counts;
+//   - findings: everything ever found, never deleted. A finding is open, ignored (someone said
+//     it is fine) or gone (its source was checked again and it was not there); found again, it
+//     opens again. baseline marks what was already there when fareja first looked, so only what
+//     appears later is news;
+//   - repos: every repository seen, when its content was last read and what has ever been
+//     checked on it in full;
+//   - accounts: the accounts seen (new since the last round, or waiting for approval);
+//   - usage: the shared runner's use by repository, per round;
+//   - exceptions: what is expected and not worth a look (one finding, or a repository prefix
+//     and a kind).
 
 // sqliteSchema is the app's tables on SQLite. A column added later goes in a
 // sqlitekit.AddColumns list; never edit a released statement.
 var sqliteSchema = []string{
-	`CREATE TABLE IF NOT EXISTS notes (
-		id         INTEGER PRIMARY KEY AUTOINCREMENT,
-		body       TEXT NOT NULL,
-		created_by TEXT NOT NULL,
-		created_at TEXT NOT NULL
+	`CREATE TABLE IF NOT EXISTS rounds (
+		id           INTEGER PRIMARY KEY AUTOINCREMENT,
+		forge        TEXT NOT NULL,
+		started_at   TEXT NOT NULL,
+		finished_at  TEXT NOT NULL,
+		created_by   TEXT NOT NULL,
+		state        TEXT NOT NULL,
+		seed         INTEGER NOT NULL DEFAULT 0,
+		repos        INTEGER NOT NULL DEFAULT 0,
+		read         INTEGER NOT NULL DEFAULT 0,
+		failed       INTEGER NOT NULL DEFAULT 0,
+		too_big      INTEGER NOT NULL DEFAULT 0,
+		partial      INTEGER NOT NULL DEFAULT 0,
+		findings     INTEGER NOT NULL DEFAULT 0,
+		new_findings INTEGER NOT NULL DEFAULT 0,
+		gone         INTEGER NOT NULL DEFAULT 0,
+		accounts     INTEGER NOT NULL DEFAULT 0,
+		new_repos    INTEGER NOT NULL DEFAULT 0,
+		problems     INTEGER NOT NULL DEFAULT 0,
+		error        TEXT NOT NULL DEFAULT ''
 	)`,
-	`CREATE TABLE IF NOT EXISTS summaries (
-		id         INTEGER PRIMARY KEY AUTOINCREMENT,
-		at         TEXT NOT NULL,
-		notes      INTEGER NOT NULL,
-		created_by TEXT NOT NULL
+	`CREATE INDEX IF NOT EXISTS rounds_forge ON rounds (forge, id)`,
+	`CREATE TABLE IF NOT EXISTS findings (
+		id          INTEGER PRIMARY KEY AUTOINCREMENT,
+		forge       TEXT NOT NULL,
+		key         TEXT NOT NULL,
+		kind        TEXT NOT NULL,
+		repo        TEXT NOT NULL,
+		detail      TEXT NOT NULL,
+		first_round INTEGER NOT NULL,
+		first_seen  TEXT NOT NULL,
+		last_seen   TEXT NOT NULL,
+		gone_at     TEXT,
+		baseline    INTEGER NOT NULL DEFAULT 0,
+		ignored_at  TEXT,
+		ignored_by  TEXT NOT NULL DEFAULT '',
+		UNIQUE (forge, key)
+	)`,
+	`CREATE INDEX IF NOT EXISTS findings_repo ON findings (forge, repo)`,
+	`CREATE TABLE IF NOT EXISTS repos (
+		forge         TEXT NOT NULL,
+		path          TEXT NOT NULL,
+		first_round   INTEGER NOT NULL,
+		first_seen    TEXT NOT NULL,
+		last_seen     TEXT NOT NULL,
+		gone_at       TEXT,
+		created       TEXT,
+		visibility    TEXT NOT NULL DEFAULT '',
+		import_url    TEXT NOT NULL DEFAULT '',
+		size_kb       INTEGER NOT NULL DEFAULT 0,
+		last_activity TEXT,
+		content       TEXT NOT NULL DEFAULT '',
+		read_at       TEXT,
+		checked       INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (forge, path)
+	)`,
+	`CREATE TABLE IF NOT EXISTS accounts (
+		forge       TEXT NOT NULL,
+		name        TEXT NOT NULL,
+		domain      TEXT NOT NULL DEFAULT '',
+		state       TEXT NOT NULL DEFAULT '',
+		pending     INTEGER NOT NULL DEFAULT 0,
+		admin       INTEGER NOT NULL DEFAULT 0,
+		created     TEXT,
+		first_round INTEGER NOT NULL,
+		first_seen  TEXT NOT NULL,
+		last_seen   TEXT NOT NULL,
+		PRIMARY KEY (forge, name)
+	)`,
+	`CREATE TABLE IF NOT EXISTS usage (
+		round_id INTEGER NOT NULL,
+		forge    TEXT NOT NULL,
+		repo     TEXT NOT NULL,
+		runs     INTEGER NOT NULL,
+		minutes  INTEGER NOT NULL
+	)`,
+	`CREATE INDEX IF NOT EXISTS usage_round ON usage (round_id)`,
+	`CREATE TABLE IF NOT EXISTS exceptions (
+		id          INTEGER PRIMARY KEY AUTOINCREMENT,
+		forge       TEXT NOT NULL DEFAULT '',
+		repo        TEXT NOT NULL DEFAULT '',
+		kind        TEXT NOT NULL DEFAULT '',
+		finding_key TEXT NOT NULL DEFAULT '',
+		reason      TEXT NOT NULL,
+		created_by  TEXT NOT NULL,
+		created_at  TEXT NOT NULL
 	)`,
 }
 
 // pgMigrations is the same on PostgreSQL. Released migrations are never edited or reordered:
 // a change is a new step ("app-2") appended here.
 var pgMigrations = []pgkit.Migration{{Name: "app-1", SQL: `
-CREATE TABLE notes (
-  id         BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-  body       TEXT NOT NULL,
-  created_by TEXT NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL
+CREATE TABLE rounds (
+  id           BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  forge        TEXT NOT NULL,
+  started_at   TIMESTAMPTZ NOT NULL,
+  finished_at  TIMESTAMPTZ NOT NULL,
+  created_by   TEXT NOT NULL,
+  state        TEXT NOT NULL,
+  seed         INTEGER NOT NULL DEFAULT 0,
+  repos        INTEGER NOT NULL DEFAULT 0,
+  read         INTEGER NOT NULL DEFAULT 0,
+  failed       INTEGER NOT NULL DEFAULT 0,
+  too_big      INTEGER NOT NULL DEFAULT 0,
+  partial      INTEGER NOT NULL DEFAULT 0,
+  findings     INTEGER NOT NULL DEFAULT 0,
+  new_findings INTEGER NOT NULL DEFAULT 0,
+  gone         INTEGER NOT NULL DEFAULT 0,
+  accounts     INTEGER NOT NULL DEFAULT 0,
+  new_repos    INTEGER NOT NULL DEFAULT 0,
+  problems     INTEGER NOT NULL DEFAULT 0,
+  error        TEXT NOT NULL DEFAULT ''
 );
-CREATE TABLE summaries (
-  id         BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
-  at         TIMESTAMPTZ NOT NULL,
-  notes      INTEGER NOT NULL,
-  created_by TEXT NOT NULL
+CREATE INDEX rounds_forge ON rounds (forge, id);
+CREATE TABLE findings (
+  id          BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  forge       TEXT NOT NULL,
+  key         TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  repo        TEXT NOT NULL,
+  detail      TEXT NOT NULL,
+  first_round BIGINT NOT NULL,
+  first_seen  TIMESTAMPTZ NOT NULL,
+  last_seen   TIMESTAMPTZ NOT NULL,
+  gone_at     TIMESTAMPTZ,
+  baseline    INTEGER NOT NULL DEFAULT 0,
+  ignored_at  TIMESTAMPTZ,
+  ignored_by  TEXT NOT NULL DEFAULT '',
+  UNIQUE (forge, key)
+);
+CREATE INDEX findings_repo ON findings (forge, repo);
+CREATE TABLE repos (
+  forge         TEXT NOT NULL,
+  path          TEXT NOT NULL,
+  first_round   BIGINT NOT NULL,
+  first_seen    TIMESTAMPTZ NOT NULL,
+  last_seen     TIMESTAMPTZ NOT NULL,
+  gone_at       TIMESTAMPTZ,
+  created       TIMESTAMPTZ,
+  visibility    TEXT NOT NULL DEFAULT '',
+  import_url    TEXT NOT NULL DEFAULT '',
+  size_kb       BIGINT NOT NULL DEFAULT 0,
+  last_activity TIMESTAMPTZ,
+  content       TEXT NOT NULL DEFAULT '',
+  read_at       TIMESTAMPTZ,
+  checked       INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (forge, path)
+);
+CREATE TABLE accounts (
+  forge       TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  domain      TEXT NOT NULL DEFAULT '',
+  state       TEXT NOT NULL DEFAULT '',
+  pending     INTEGER NOT NULL DEFAULT 0,
+  admin       INTEGER NOT NULL DEFAULT 0,
+  created     TIMESTAMPTZ,
+  first_round BIGINT NOT NULL,
+  first_seen  TIMESTAMPTZ NOT NULL,
+  last_seen   TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (forge, name)
+);
+CREATE TABLE usage (
+  round_id BIGINT NOT NULL,
+  forge    TEXT NOT NULL,
+  repo     TEXT NOT NULL,
+  runs     INTEGER NOT NULL,
+  minutes  INTEGER NOT NULL
+);
+CREATE INDEX usage_round ON usage (round_id);
+CREATE TABLE exceptions (
+  id          BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  forge       TEXT NOT NULL DEFAULT '',
+  repo        TEXT NOT NULL DEFAULT '',
+  kind        TEXT NOT NULL DEFAULT '',
+  finding_key TEXT NOT NULL DEFAULT '',
+  reason      TEXT NOT NULL,
+  created_by  TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL
 );
 `}}
 
@@ -94,102 +256,19 @@ func (s *store) q(query string) string { return dbkit.Rebind(s.db, query) }
 
 func dbTime(t time.Time) string { return t.UTC().Format(dbkit.TimeLayout) }
 
-// note is one note.
-type note struct {
-	ID        int64
-	Body      string
-	CreatedBy string // "local:ana" for a person, "token:<name>" for the API
-	CreatedAt time.Time
+// nullTime is a time for a column that may be NULL: the zero time is NULL.
+func nullTime(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return dbTime(t)
+}
+
+func bit(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 var errNotFound = errors.New("not found")
-
-// notes is one page of notes, newest first, and how many there are.
-func (s *store) notes(ctx context.Context, limit, offset int) ([]note, int, error) {
-	var total int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM notes`).Scan(&total); err != nil {
-		return nil, 0, err
-	}
-	rows, err := s.db.QueryContext(ctx, s.q(`SELECT id, body, created_by, created_at FROM notes ORDER BY id DESC LIMIT ? OFFSET ?`), limit, offset)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-	out := []note{}
-	for rows.Next() {
-		var (
-			n  note
-			at sql.NullString
-		)
-		if err := rows.Scan(&n.ID, &n.Body, &n.CreatedBy, &at); err != nil {
-			return nil, 0, err
-		}
-		n.CreatedAt = dbkit.ParseTime(at)
-		out = append(out, n)
-	}
-	return out, total, rows.Err()
-}
-
-// addNote stores a note (the caller has validated it).
-func (s *store) addNote(ctx context.Context, body, by string, at time.Time) (note, error) {
-	n := note{Body: body, CreatedBy: by, CreatedAt: at.UTC().Truncate(time.Second)}
-	err := s.db.QueryRowContext(ctx, s.q(`INSERT INTO notes (body, created_by, created_at) VALUES (?, ?, ?) RETURNING id`),
-		body, by, dbTime(at)).Scan(&n.ID)
-	return n, err
-}
-
-// deleteNote removes a note; errNotFound when there is none with that id.
-func (s *store) deleteNote(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, s.q(`DELETE FROM notes WHERE id = ?`), id)
-	if err != nil {
-		return err
-	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n == 0 {
-		return errNotFound
-	}
-	return nil
-}
-
-// summary is one run of the worker's example job.
-type summary struct {
-	At    time.Time
-	Notes int
-	By    string // "schedule" or the person who pressed "run now"
-}
-
-func (s *store) addSummary(ctx context.Context, sm summary) error {
-	_, err := s.db.ExecContext(ctx, s.q(`INSERT INTO summaries (at, notes, created_by) VALUES (?, ?, ?)`), dbTime(sm.At), sm.Notes, sm.By)
-	return err
-}
-
-func (s *store) summaries(ctx context.Context, limit int) ([]summary, error) {
-	rows, err := s.db.QueryContext(ctx, s.q(`SELECT at, notes, created_by FROM summaries ORDER BY id DESC LIMIT ?`), limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []summary{}
-	for rows.Next() {
-		var (
-			sm summary
-			at sql.NullString
-		)
-		if err := rows.Scan(&at, &sm.Notes, &sm.By); err != nil {
-			return nil, err
-		}
-		sm.At = dbkit.ParseTime(at)
-		out = append(out, sm)
-	}
-	return out, rows.Err()
-}
-
-// lastSummary is when the job last ran (zero: never), the Runner's LastRun.
-func (s *store) lastSummary(ctx context.Context) (time.Time, error) {
-	sms, err := s.summaries(ctx, 1)
-	if err != nil || len(sms) == 0 {
-		return time.Time{}, err
-	}
-	return sms[0].At, nil
-}

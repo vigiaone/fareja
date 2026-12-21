@@ -25,6 +25,9 @@ const (
 	Heavy  = "HEAVY" // a repository that used the shared runner for longer than the limit
 )
 
+// Kinds is every kind of finding, the content kinds of package rules first.
+var Kinds = []string{rules.PE, rules.Bin, rules.Pat, rules.Flow, rules.Sched, Upload, Pkg, Pages, Heavy}
+
 // Serious kinds are the ones worth an alarm, not only a line in the summary.
 var Serious = map[string]bool{rules.PE: true, rules.Pat: true, rules.Bin: true, Upload: true, Pages: true}
 
@@ -39,8 +42,8 @@ type Options struct {
 	// Read is when each repository's content was last read in full (by Repo.Path). A repository
 	// missing here is read; one that failed is left out by the caller, so it is tried again.
 	Read map[string]time.Time
-	// Margin is how far back of Read a repository's activity still counts as new: GitLab updates
-	// last_activity_at about once an hour, so a push just before a round can look older.
+	// Margin is how far back of Read a repository's activity still counts as new: a forge may
+	// update its activity time lazily, so a push just before a round can look older.
 	Margin       time.Duration
 	RepoTimeout  time.Duration // for reading one repository's content; 0 = 10 minutes
 	Trusted      []string      // path prefixes (group/) of our own projects: their CI and sites are expected

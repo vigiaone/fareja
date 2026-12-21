@@ -3,7 +3,7 @@
 # _env names the variable that holds the value. The environment holds only FAREJA_LISTEN,
 # FAREJA_DATA_DIR, FAREJA_DB, FAREJA_CONFIG and the secrets (see .env.example).
 #
-# The app reads the file again every minute. lang and notes.max_length change at once; the rest
+# The app reads the file again every minute. lang and forges change at once; the rest
 # waits for a restart (the log says so). A file that doesn't parse is refused and the last good
 # one stays in use, across restarts too (kept in the database).
 
@@ -23,8 +23,22 @@ timezone: America/Sao_Paulo
 # Under docker compose the app sees the proxy through the docker bridge, not 127.0.0.1.
 trusted_proxies: [172.16.0.0/12]
 
-notes:
-  max_length: 500       # characters in one note
+# The forges to look at. Each one needs a read-only admin token (read_api + read_repository
+# on GitLab; read:admin, read:repository, read:user and read:organization on Forgejo), in the
+# variable token_env names. The worker reads this list again before each round. The name keeps a
+# forge's rounds and findings: renaming one starts it over, so pick it once.
+forges:
+  - name: gitlab
+    kind: gitlab                   # gitlab | forgejo
+    url: https://gitlab.example.org
+    token_env: FAREJA_GITLAB_TOKEN # must start with FAREJA_
+    trusted: [ours/]               # path prefixes of your own projects: their CI and sites are expected
+    heavy_minutes: 180             # runner minutes in 24 h that make a repository heavy (0: off)
+    max_repo_mb: 4096              # a larger repository is not downloaded
+  - name: forgejo
+    kind: forgejo
+    url: https://forgejo.example.org
+    token_env: FAREJA_FORGEJO_TOKEN
 
 # Sign-in (goweb auth). Without this section: local accounts only, TOTP for admins.
 # Any number of Mastodon instances and OIDC providers, at most one local; see goweb's README,

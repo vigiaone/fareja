@@ -1,0 +1,39 @@
+{{template "head" .}}
+<section class="hero">
+  <p class="kicker">{{.T.kicker}}</p>
+  <h1>{{.T.repos_title}}</h1>
+  <p class="lede">{{.T.repos_lede}}</p>
+</section>
+{{template "forgesel" .}}
+{{with .Data}}
+<div class="cat"><h2>{{$.T.repos_new}}</h2><div class="rule"></div></div>
+<div class="card">
+  {{if .Repos}}
+  <table>
+    <thead><tr><th>{{$.T.col_repo}}</th><th>{{$.T.col_visibility}}</th><th>{{$.T.col_size}}</th><th>{{$.T.col_created}}</th><th>{{$.T.col_import}}</th></tr></thead>
+    <tbody>{{range .Repos}}
+      <tr><td class="mono small wrap">{{if .URL}}<a href="{{.URL}}" rel="noopener noreferrer">{{.Path}}</a>{{else}}{{.Path}}{{end}}<br><span class="small">{{.Forge}}</span>{{if .Gone}} <span class="pill">{{$.T.gone}}</span>{{end}}</td>
+      <td class="small">{{.Visibility}}</td><td class="small">{{.SizeMB}} MB</td><td class="small">{{when .Created $.TZ $.Lang}}</td><td class="mono small wrap">{{.ImportURL}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  {{else}}<p>{{$.T.nothing_yet}}</p>{{end}}
+</div>
+<div class="cat"><h2>{{$.T.repos_unread}}</h2><div class="rule"></div></div>
+<div class="card">
+  {{if .Unread}}
+  <table>
+    <thead><tr><th>{{$.T.col_repo}}</th><th>{{$.T.col_size}}</th><th>{{$.T.col_content}}</th><th>{{$.T.col_read}}</th></tr></thead>
+    <tbody>{{range .Unread}}
+      <tr><td class="mono small wrap">{{if .URL}}<a href="{{.URL}}" rel="noopener noreferrer">{{.Path}}</a>{{else}}{{.Path}}{{end}}<br><span class="small">{{.Forge}}</span></td>
+      <td class="small">{{.SizeMB}} MB</td><td><span class="pill warn">{{index $.T (print "content_" .Content)}}</span></td><td class="small">{{when .ReadAt $.TZ $.Lang}}</td></tr>
+    {{end}}</tbody>
+  </table>
+  {{else}}<p>{{$.T.repos_all_read}}</p>{{end}}
+</div>
+<dl class="legend">
+  <div><dt><span class="pill warn">{{$.T.content_failed}}</span></dt><dd>{{$.T.legend_failed_read}}</dd></div>
+  <div><dt><span class="pill warn">{{$.T.content_too_big}}</span></dt><dd>{{$.T.legend_too_big}}</dd></div>
+  <div><dt><span class="pill warn">{{$.T.content_partial}}</span></dt><dd>{{$.T.legend_partial}}</dd></div>
+</dl>
+{{end}}
+{{template "foot" .}}

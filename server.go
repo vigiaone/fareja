@@ -96,12 +96,20 @@ func (s *server) routes() http.Handler {
 
 	// sign-in: /login, /auth/callback, /logout (+ /account and /admin/users for local accounts)
 	s.auth.Register(mux)
+	viewer := func(h http.HandlerFunc) http.Handler { return s.auth.Require(auth.Viewer, h) }
 	editor := func(h http.HandlerFunc) http.Handler { return s.auth.Require(auth.Editor, limitBody(s.auth.CSRF(h))) }
-	mux.Handle("GET /notes", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handleNotes)))
-	mux.Handle("POST /notes", editor(s.handleNoteCreate))
-	mux.Handle("POST /notes/{id}/delete", editor(s.handleNoteDelete))
-	mux.Handle("GET /runs", s.auth.Require(auth.Viewer, http.HandlerFunc(s.handleRuns)))
-	mux.Handle("POST /runs", editor(s.handleRunNow))
+	mux.Handle("GET /findings", viewer(s.handleFindings))
+	mux.Handle("POST /findings/{id}/ignore", editor(s.handleIgnore))
+	mux.Handle("POST /findings/{id}/reopen", editor(s.handleReopen))
+	mux.Handle("POST /findings/{id}/except", editor(s.handleExceptFinding))
+	mux.Handle("GET /accounts", viewer(s.handleAccounts))
+	mux.Handle("GET /repos", viewer(s.handleRepos))
+	mux.Handle("GET /runner", viewer(s.handleRunner))
+	mux.Handle("GET /rounds", viewer(s.handleRounds))
+	mux.Handle("POST /rounds", editor(s.handleRunNow))
+	mux.Handle("GET /exceptions", viewer(s.handleExceptions))
+	mux.Handle("POST /exceptions", editor(s.handleExceptionCreate))
+	mux.Handle("POST /exceptions/{id}/delete", editor(s.handleExceptionDelete))
 
 	// the API page (goweb apidocs, decision 0014): docs for everyone, a person's own tokens
 	mux.HandleFunc("GET /api-docs", s.handleAPIDocs)
@@ -115,7 +123,7 @@ func (s *server) routes() http.Handler {
 	return recoverPanics(securityHeaders(mux))
 }
 
-// maxForm caps a form's body: notes are short, and nothing here takes uploads.
+// maxForm caps a form's body: the forms are short, and nothing here takes uploads.
 const maxForm = 64 << 10
 
 func limitBody(next http.Handler) http.Handler {
@@ -194,10 +202,6 @@ func (s *server) newPage(w http.ResponseWriter, r *http.Request) page {
 	return p
 }
 
-func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
-	s.render(w, http.StatusOK, "index.html", s.newPage(w, r))
-}
-
 func (s *server) handleReleases(w http.ResponseWriter, r *http.Request) {
 	p := s.newPage(w, r)
 	p.Nav, p.Releases = "releases", relnotes.HTML(releases)
@@ -206,16 +210,17 @@ func (s *server) handleReleases(w http.ResponseWriter, r *http.Request) {
 
 // handleAPIDocs is the API page (goweb apidocs, decision 0014): the documentation for
 // everyone and, signed in, the person's own read tokens (1, 7 or 30 days). Write scopes
-// stay on the command line (fareja token add ... --scope notes:write).
+// stay on the command line (fareja token add ... --scope findings:write).
 func (s *server) handleAPIDocs(w http.ResponseWriter, r *http.Request) {
 	p := s.newPage(w, r)
 	p.Nav = "api"
 	base := s.cfg.BaseURL
 	o := apidocs.Options{App: appName, Kicker: appName, BaseURL: base, Lang: p.Lang, Lede: p.T["api_lede"],
-		Scopes: []apidocs.Def{{Name: "read", What: p.T["api_scope_read"]}, {Name: scopeNotes, What: p.T["api_scope_notes"]}},
+		Scopes: []apidocs.Def{{Name: "read", What: p.T["api_scope_read"]}, {Name: scopeFindings, What: p.T["api_scope_findings"]}},
 		Examples: []apidocs.Example{
-			{Title: p.T["api_ex_list"], Code: "TOKEN=" + appName + "_…   # " + p.T["api_from_vault"] + "\nAPI=" + base + "/api/v1\ncurl -s -H \"Authorization: Bearer $TOKEN\" \"$API/notes?limit=10\""},
-			{Title: p.T["api_ex_add"], Code: "curl -s -X POST -H \"Authorization: Bearer $TOKEN\" -H \"Content-Type: application/json\" \\\n  -d '{\"text\": \"hello\"}' \"$API/notes\""}}}
+			{Title: p.T["api_ex_summary"], Code: "TOKEN=" + appName + "_…   # " + p.T["api_from_vault"] + "\nAPI=" + base + "/api/v1\ncurl -s -H \"Authorization: Bearer $TOKEN\" \"$API/summary\""},
+			{Title: p.T["api_ex_list"], Code: "curl -s -H \"Authorization: Bearer $TOKEN\" \"$API/findings?state=open&new=true&limit=20\""},
+			{Title: p.T["api_ex_ignore"], Code: "curl -s -X POST -H \"Authorization: Bearer $TOKEN\" \"$API/findings/42/ignore\""}}}
 	ap, err := apidocs.New(w, r, s.auth, &auth.WebTokens{Tokens: s.tokens}, openapiDoc, o)
 	if err != nil {
 		s.fail(w, r, "api docs", err)

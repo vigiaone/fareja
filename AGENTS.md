@@ -5,8 +5,7 @@ fareja is one Go binary on [goweb](https://gitlab.gutocarvalho.net/open/gcn/gowe
 (server-rendered pages in pt and en, sign-in), a JSON API, a worker, one YAML config file, and
 PostgreSQL or SQLite. It looks at code forges (GitLab, Forgejo) for what nobody should host:
 malware, miners, stealers, phishing sites, executables and abuse of the shared CI runner. It reads
-them only through their APIs (decision 0003). The panel still carries the template's example
-resource, notes, until the findings pages replace it.
+them only through their APIs (decision 0003), keeps what it finds with its history, and shows it.
 
 ## Commands
 
@@ -36,13 +35,17 @@ go run . worker                              # the jobs
 
 | File | What it holds |
 |---|---|
-| `main.go` | commands (serve, `worker`, `user`, `token`, `-healthcheck`), the HTTP server with its timeouts, graceful shutdown |
+| `main.go` | commands (serve, `worker`, `scan`, `exception`, `user`, `token`, `-healthcheck`), the HTTP server with its timeouts, graceful shutdown |
 | `config.go` | the environment (listen, data dir, DB, config path) and `fareja.yaml`: strict decode, defaults, checks, the Reloader with the last good copy, the sign-in built from the file |
-| `store.go` | PostgreSQL or SQLite, the app's migrations then goweb's (jobs, confkit) then the optional parts'; notes and summaries |
+| `store.go` | PostgreSQL or SQLite, the app's migrations then goweb's (jobs, confkit) then the optional parts' |
+| `rounds.go` | a round stored in one transaction: baseline, gone only when its source was checked, accounts, runner use; the rounds |
+| `findings.go` | findings (states, filters, ignore), exceptions, the summary's counts, accounts, repositories, runner use |
+| `forges.go` | the file's `forges:` list, checked without the tokens; a forge's reader built with its token (worker only) |
 | `server.go` | routes, security headers, panic recovery, page rendering, error pages, `/api-docs` |
-| `pages.go` | the notes pages and the runs page (forms behind `Require` + `CSRF`) |
-| `api.go`, `openapi.yaml` | `/api/v1` on goweb's `api.Router`: health, notes (list, create, delete); the contract, embedded |
-| `worker.go` | `fareja worker`: goweb's `jobs.Runner` with the example job, reload between ticks |
+| `pages.go` | summary, findings, accounts, repositories, runner, rounds, exceptions (forms behind `Require` + `CSRF`) |
+| `api.go`, `openapi.yaml` | `/api/v1` on goweb's `api.Router`: health, summary, findings, rounds, ignore (`findings:write`); the contract, embedded |
+| `scancmd.go`, `exceptcmd.go` | `fareja scan` (one round printed, nothing stored) and `fareja exception add/list/delete` |
+| `worker.go` | `fareja worker`: goweb's `jobs.Runner`, a round over the forges (all, or the one in the payload), resumed after a shutdown |
 | `report.go` | reporting to vigia and headless mode, off by default; removable (see rule 12) |
 | `i18n.go` | every text in pt and en; language from `?lang=`, cookie, Accept-Language, the file's `lang` |
 | `version.go` | version `X.Y.Z-BUILD` from `VERSION` + CI build number; releases from `CHANGELOG.md` |
@@ -78,7 +81,7 @@ Each rule: what, the goweb decision behind it, the best example among our apps.
    run on both (`GOWEB_TEST_BACKEND=postgres`); CI runs both.
 4. **Sign-in is goweb's** (goweb 0003, 0004, 0007; rastreia). Local accounts by default, other
    providers in `auth:`. Every page that shows data needs `Require(auth.Viewer)`; a form that
-   changes something `Require(auth.Editor, CSRF(...))` (`TestNotesPages`). Never write sign-in
+   changes something `Require(auth.Editor, CSRF(...))` (`TestPanelPages`). Never write sign-in
    code here.
 5. **Accounts end with their tokens** (goweb 0015; rastreia). `Local.Tokens` is set for
    `/admin/users`, and `fareja user` runs `Local.CLI()` built from the same config as the server

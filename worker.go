@@ -2,42 +2,53 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	"gitlab.gutocarvalho.net/open/gcn/goweb/confkit"
 	"gitlab.gutocarvalho.net/open/gcn/goweb/jobs"
+	"gitlab.gutocarvalho.net/open/vigia/fareja/internal/forge"
+	"gitlab.gutocarvalho.net/open/vigia/fareja/internal/scan"
 )
 
 // The worker (`fareja worker`): the same image as the panel, in its own container, with the
 // background work (goweb decision 0006). Its schedule lives in the database (goweb jobs): the
-// default below is written on the first tick, and "run now" on the runs page queues a job the
+// default below is written on the first tick, and "run now" on the rounds page queues a job the
 // next tick runs. Nothing is in cron. It reads the config file again between ticks.
 //
-// The example job counts the notes and records a summary row. Replace it with the app's work;
-// keep each job well inside workerLease.
+// The periodic job is a round over every forge in the file, one after the other; a job whose
+// payload names a forge runs only that one. A round stopped by a shutdown queues itself again,
+// so a deploy in the middle of one does not lose the slot.
 
 const (
-	jobSummary = "summary" // the periodic job (the schedule's every_hours/minute)
-	jobDaily   = "daily"   // the schedule's daily job: off by default, runs the same code
+	jobRound = "round"   // the periodic job: a round over the forges
+	jobDaily = "summary" // the schedule's daily job: off by default; counts what is open
 
-	workerTick  = 30 * time.Second
-	workerLease = 10 * time.Minute // a job longer than this is taken as dead and run again
+	workerTick   = 30 * time.Second
+	workerLease  = 3 * time.Hour    // a job longer than this is taken as dead and run again
+	forgeTimeout = 2 * time.Hour    // one forge's round; with two forges the lease still holds
+	readMargin   = time.Hour        // activity this much older than the last read still counts as new
+	repoTimeout  = 10 * time.Minute // reading one repository's archive
 )
 
 type worker struct {
-	st   *store
-	rl   *confkit.Reloader[fileConfig] // nil without a file
-	cfg  fileConfig
-	now  func() time.Time
-	logw io.Writer
+	st     *store
+	rl     *confkit.Reloader[fileConfig] // nil without a file
+	cfg    fileConfig                    // the file as the worker started
+	now    func() time.Time
+	logw   io.Writer
+	getenv func(string) string // the tokens; os.Getenv
+	// open builds a forge's reader (tests put a fake here); nil: forgeConfig.client
+	open func(forgeConfig) (forge.Forge, error)
 }
 
 // runWorker is `fareja worker [--once]`.
@@ -64,7 +75,7 @@ func runWorker(args []string, errw io.Writer) int {
 		fmt.Fprintln(errw, err)
 		return 2
 	}
-	w := &worker{st: st, rl: rl, cfg: cfg, now: time.Now, logw: errw}
+	w := &worker{st: st, rl: rl, cfg: cfg, now: time.Now, logw: errw, getenv: os.Getenv}
 	if *once {
 		if w.runner().TickOnce(context.Background()) {
 			return 0
@@ -88,18 +99,27 @@ func runWorker(args []string, errw io.Writer) int {
 func (w *worker) runner() *jobs.Runner {
 	return &jobs.Runner{
 		Store:    w.st.jobs,
-		Periodic: jobSummary,
+		Periodic: jobRound,
 		Daily:    jobDaily,
 		Default:  jobs.Schedule{EveryHours: 24, Minute: 0, TZ: w.cfg.TimeZone}, // once a day, at midnight
 		LastRun: func() (time.Time, error) {
-			return w.st.lastSummary(context.Background())
+			return w.st.lastRound(context.Background())
 		},
 		BeforeTick: func(time.Time) { w.reload() },
-		Handlers:   map[string]jobs.Handler{jobSummary: w.summary, jobDaily: w.summary},
+		Handlers:   map[string]jobs.Handler{jobRound: w.round, jobDaily: w.summary},
 		Now:        w.now,
 		Tick:       workerTick,
 		Lease:      workerLease,
 	}
+}
+
+// config is the file in force now: a changed forges: list counts from the next job.
+func (w *worker) config() fileConfig {
+	if w.rl == nil {
+		return w.cfg
+	}
+	c, _ := w.rl.Current()
+	return c
 }
 
 // reload takes a changed config file between jobs; a broken one is refused and the one in
@@ -124,15 +144,113 @@ func (w *worker) reload() {
 	}
 }
 
-// summary is the example job: it counts the notes and records a run row.
-func (w *worker) summary(ctx context.Context, j *jobs.Job, _ jobs.Schedule) (string, bool) {
-	_, n, err := w.st.notes(ctx, 1, 0)
-	if err == nil {
-		err = w.st.addSummary(ctx, summary{At: w.now(), Notes: n, By: j.CreatedBy})
+// round is the periodic job: every forge in the file, or the one the payload names. One forge
+// failing does not stop the next. The result has counts only: what was found is on the pages,
+// and the forges' own words (which may carry names) go to the log.
+func (w *worker) round(ctx context.Context, j *jobs.Job, _ jobs.Schedule) (string, bool) {
+	forges := w.config().Forges
+	if j.Payload != "" {
+		forges = slices.DeleteFunc(slices.Clone(forges), func(f forgeConfig) bool { return f.Name != j.Payload })
+		if len(forges) == 0 {
+			return "no forge named " + j.Payload + " in the config file", false
+		}
 	}
+	if len(forges) == 0 {
+		return "no forges in the config file", true
+	}
+	var lines []string
+	ok := true
+	for _, fc := range forges {
+		if ctx.Err() != nil {
+			break
+		}
+		r, err := w.roundOne(ctx, fc, j.CreatedBy)
+		if err != nil {
+			log.Printf("round %s: %v", fc.Name, err)
+			lines = append(lines, fc.Name+": database error (see the worker's log)")
+			ok = false
+			continue
+		}
+		lines = append(lines, r.describe())
+		if r.State != roundComplete {
+			ok = false
+		}
+	}
+	if ctx.Err() != nil { // stopped by a shutdown: queue it again for the next start
+		now := w.now()
+		key := fmt.Sprintf("%s@resume-%d", jobRound, j.ID)
+		if err := w.st.jobs.EnqueueWith(jobRound, key, j.Payload, "resume", now, now); err != nil && !errors.Is(err, jobs.ErrQueued) {
+			log.Printf("round: queue the resume: %v", err)
+		}
+		lines = append(lines, "stopped by a shutdown; queued again")
+		ok = false
+	}
+	return strings.Join(lines, "\n"), ok
+}
+
+// roundOne runs one forge's round and stores it. A forge that cannot be listed is a failed
+// round (stored, generic reason); only a database error is returned.
+func (w *worker) roundOne(ctx context.Context, fc forgeConfig, by string) (round, error) {
+	started := w.now()
+	open := w.open
+	if open == nil {
+		open = func(fc forgeConfig) (forge.Forge, error) { return fc.client(w.getenv) }
+	}
+	f, err := open(fc)
+	if err != nil {
+		log.Printf("round %s: %v", fc.Name, err)
+		return w.st.saveFailedRound(ctx, fc.Name, by, started, w.now(), "no token (see the worker's log)")
+	}
+	rs, err := w.st.roundStart(ctx, fc.Name)
+	if err != nil {
+		return round{}, err
+	}
+	o := scan.Options{Since: rs.Since, Read: rs.Read, Margin: readMargin, RepoTimeout: repoTimeout,
+		Trusted: fc.Trusted, HeavyMinutes: fc.heavy(), MaxRepoKB: fc.maxRepoKB(), Now: w.now}
+	rctx, cancel := context.WithTimeout(ctx, forgeTimeout)
+	res, err := scan.Round(rctx, f, o)
+	cancel()
+	for _, p := range limitLines(resProblems(res), 50) {
+		log.Printf("round %s: %s", fc.Name, p)
+	}
+	// the round's own work is done: store it even if the shutdown came meanwhile
+	sctx := context.WithoutCancel(ctx)
+	if res == nil {
+		log.Printf("round %s: %v", fc.Name, err)
+		return w.st.saveFailedRound(sctx, fc.Name, by, started, w.now(), "the forge could not be listed (see the worker's log)")
+	}
+	return w.st.saveRound(sctx, fc.Name, by, started, w.now(), res)
+}
+
+func resProblems(res *scan.Result) []string {
+	if res == nil {
+		return nil
+	}
+	return res.Problems
+}
+
+// limitLines keeps the first n lines and says how many more there were.
+func limitLines(ls []string, n int) []string {
+	if len(ls) <= n {
+		return ls
+	}
+	return append(slices.Clone(ls[:n]), fmt.Sprintf("... and %d more", len(ls)-n))
+}
+
+// summary is the daily job (off unless the schedule turns it on): what is open, by forge.
+func (w *worker) summary(ctx context.Context, _ *jobs.Job, _ jobs.Schedule) (string, bool) {
+	cs, err := w.st.counts(ctx, w.now())
 	if err != nil {
 		log.Printf("summary: %v", err)
 		return "database error (see the worker's log)", false // never the error's text on the page
 	}
-	return fmt.Sprintf("%d notes", n), true
+	var lines []string
+	for _, fc := range w.config().Forges {
+		c := cs[fc.Name]
+		if c == nil {
+			c = &forgeCount{}
+		}
+		lines = append(lines, fmt.Sprintf("%s: %d open (%d serious, %d new), %d accounts waiting", fc.Name, c.Open, c.Serious, c.New, c.Pending))
+	}
+	return strings.Join(lines, "\n"), true
 }

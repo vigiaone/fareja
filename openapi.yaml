@@ -2,11 +2,11 @@ openapi: 3.1.0
 info:
   title: fareja API
   version: "1"
-  summary: The notes of fareja, read and written by scripts and agents.
+  summary: What fareja found on the forges, for scripts and agents.
   description: |
     Everything the panel shows, as JSON. Reads take a token or a signed-in browser session;
-    writes take only a Bearer token holding the route's scope (`notes:write`): a browser session
-    never writes.
+    writes take only a Bearer token holding the route's scope (`findings:write`): a browser
+    session never writes.
 
     Shape shared by every app of the family (open/gcn/goweb, package api, decision 0009):
     JSON objects that carry `version`; lists under their own name with `total`, `limit` and
@@ -20,7 +20,7 @@ security:
   - bearer: []
   - session: []
 tags:
-  - name: notes
+  - name: findings
   - name: meta
 paths:
   /api/v1/health:
@@ -45,94 +45,137 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Health"}
-  /api/v1/notes:
+  /api/v1/summary:
     get:
-      tags: [notes]
-      operationId: listNotes
-      summary: The notes, newest first
+      tags: [findings]
+      operationId: summary
+      summary: Each forge of the config file, its last round and what is open
+      responses:
+        "200":
+          description: One entry per forge, in the file's order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, forges]
+                properties:
+                  version: {type: string}
+                  forges:
+                    type: array
+                    items: {$ref: "#/components/schemas/Forge"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/findings:
+    get:
+      tags: [findings]
+      operationId: listFindings
+      summary: The findings, newest first
       parameters:
+        - name: forge
+          in: query
+          description: A forge's name from the config file; empty = every forge.
+          schema: {type: string}
+        - name: state
+          in: query
+          description: |
+            `open` (default): not ignored, not gone, and no exception covers it. `ignored`,
+            `excepted` (open but an exception covers it), `gone` (checked again and not found),
+            `all`.
+          schema: {type: string, enum: [open, ignored, excepted, gone, all], default: open}
+        - name: kind
+          in: query
+          schema: {type: string, enum: [PE, BIN, PAT, WF, SCHED, REL, PKG, PAGES, HEAVY]}
+        - name: new
+          in: query
+          description: "`true`: only what was news (not baseline)."
+          schema: {type: string, enum: ["true", "false"], default: "false"}
         - $ref: "#/components/parameters/limit"
         - $ref: "#/components/parameters/offset"
       responses:
         "200":
-          description: A page of notes.
+          description: A page of findings.
           content:
             application/json:
               schema:
                 allOf:
                   - $ref: "#/components/schemas/List"
                   - type: object
-                    required: [version, notes]
+                    required: [version, findings]
                     properties:
                       version: {type: string}
-                      notes:
+                      findings:
                         type: array
-                        items: {$ref: "#/components/schemas/Note"}
+                        items: {$ref: "#/components/schemas/Finding"}
         "400": {$ref: "#/components/responses/BadParameter"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "429": {$ref: "#/components/responses/TooMany"}
         "500": {$ref: "#/components/responses/Internal"}
-    post:
-      tags: [notes]
-      operationId: createNote
-      summary: Add a note
-      security:
-        - bearer: [notes:write]
-      requestBody:
+  /api/v1/findings/{id}/ignore:
+    parameters:
+      - name: id
+        in: path
         required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [text]
-              properties:
-                text: {type: string, description: "1 to notes.max_length characters (500 by default), trimmed."}
-      responses:
-        "201":
-          description: The note as stored; created_by is `token:<name>`.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [version, note]
-                properties:
-                  version: {type: string}
-                  note: {$ref: "#/components/schemas/Note"}
-        "400": {$ref: "#/components/responses/BadBody"}
-        "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
-        "422": {$ref: "#/components/responses/Invalid"}
-        "429": {$ref: "#/components/responses/TooMany"}
-        "500": {$ref: "#/components/responses/Internal"}
-  /api/v1/notes/{id}:
-    delete:
-      tags: [notes]
-      operationId: deleteNote
-      summary: Delete a note
+        description: The finding's id.
+        schema: {type: integer, minimum: 1}
+    post:
+      tags: [findings]
+      operationId: ignoreFinding
+      summary: Mark a finding as fine
+      description: It moves to `ignored`; found again later, it stays ignored. `ignored_by` is `token:<name>`.
       security:
-        - bearer: [notes:write]
-      parameters:
-        - name: id
-          in: path
-          required: true
-          description: The note's id.
-          schema: {type: integer, minimum: 1}
+        - bearer: [findings:write]
       responses:
-        "200":
-          description: Deleted.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [version, deleted]
-                properties:
-                  version: {type: string}
-                  deleted: {type: integer}
+        "200": {$ref: "#/components/responses/OneFinding"}
         "400": {$ref: "#/components/responses/BadParameter"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/Internal"}
+    delete:
+      tags: [findings]
+      operationId: reopenFinding
+      summary: Open an ignored finding again
+      security:
+        - bearer: [findings:write]
+      responses:
+        "200": {$ref: "#/components/responses/OneFinding"}
+        "400": {$ref: "#/components/responses/BadParameter"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/rounds:
+    get:
+      tags: [findings]
+      operationId: listRounds
+      summary: The rounds, newest first
+      parameters:
+        - name: forge
+          in: query
+          description: A forge's name from the config file; empty = every forge.
+          schema: {type: string}
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: A page of rounds.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/List"
+                  - type: object
+                    required: [version, rounds]
+                    properties:
+                      version: {type: string}
+                      rounds:
+                        type: array
+                        items: {$ref: "#/components/schemas/Round"}
+        "400": {$ref: "#/components/responses/BadParameter"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
         "429": {$ref: "#/components/responses/TooMany"}
         "500": {$ref: "#/components/responses/Internal"}
   /api/v1/openapi.json:
@@ -155,7 +198,7 @@ components:
       description: |
         `fareja_<id>_<secret>`. Read tokens are made on `/api-docs` (1, 7 or 30 days) or with
         `fareja token add <name> --days N`; a writing token only on the command line:
-        `fareja token add <name> --days N --scope read --scope notes:write`.
+        `fareja token add <name> --days N --scope read --scope findings:write`.
     session:
       type: apiKey
       in: cookie
@@ -176,11 +219,6 @@ components:
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Problem"}
-    BadBody:
-      description: 'Not one JSON object with known fields only (`bad_json`).'
-      content:
-        application/json:
-          schema: {$ref: "#/components/schemas/Problem"}
     Unauthorized:
       description: No token, or a bad or expired one.
       content:
@@ -192,15 +230,20 @@ components:
         application/json:
           schema: {$ref: "#/components/schemas/Problem"}
     NotFound:
-      description: No such note (`not_found`).
+      description: No such finding (`not_found`).
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Problem"}
-    Invalid:
-      description: '`invalid`, with `fields`: `text` with code `empty` or `too_long`.'
+    OneFinding:
+      description: The finding as it is now.
       content:
         application/json:
-          schema: {$ref: "#/components/schemas/Problem"}
+          schema:
+            type: object
+            required: [version, finding]
+            properties:
+              version: {type: string}
+              finding: {$ref: "#/components/schemas/Finding"}
     TooMany:
       description: Repeated bad tokens from one address.
       content:
@@ -257,11 +300,72 @@ components:
               status: {type: string, enum: [ok, degraded, down]}
               detail: {type: string}
               at: {$ref: "#/components/schemas/Time"}
-    Note:
+    Round:
       type: object
-      required: [id, text, created_by, created_at]
+      required: [id, forge, state, first_round, created_by, started_at, finished_at, repos, read, failed, too_big,
+        partial, findings, new_findings, gone, new_accounts, new_repos, problems, error]
       properties:
         id: {type: integer}
-        text: {type: string}
-        created_by: {type: string, description: "`<provider>:<account>` for a person, `token:<name>` for the API."}
-        created_at: {$ref: "#/components/schemas/Time"}
+        forge: {type: string}
+        state:
+          type: string
+          enum: [complete, interrupted, failed]
+          description: "`interrupted`: stopped midway; what it found stands and nothing was taken as gone. `failed`: the forge could not be listed."
+        first_round: {type: boolean, description: "The forge's first complete look: what it found is baseline."}
+        created_by: {type: string, description: "`schedule`, `resume`, or who pressed run now."}
+        started_at: {$ref: "#/components/schemas/Time"}
+        finished_at: {$ref: "#/components/schemas/Time"}
+        repos: {type: integer}
+        read: {type: integer, description: Repositories whose content was read in full.}
+        failed: {type: integer}
+        too_big: {type: integer}
+        partial: {type: integer}
+        findings: {type: integer, description: Findings seen this round.}
+        new_findings: {type: integer, description: Stored for the first time and not baseline.}
+        gone: {type: integer}
+        new_accounts: {type: integer}
+        new_repos: {type: integer}
+        problems: {type: integer, description: What could not be read; the details are in the worker's log.}
+        error: {type: string}
+    Forge:
+      type: object
+      required: [name, kind, url, last_round, open, serious, new, by_kind, pending_accounts, new_repos_7d]
+      properties:
+        name: {type: string}
+        kind: {type: string, enum: [gitlab, forgejo]}
+        url: {type: string}
+        last_round:
+          oneOf:
+            - {$ref: "#/components/schemas/Round"}
+            - {type: "null"}
+        open: {type: integer}
+        serious: {type: integer}
+        new: {type: integer, description: Open and not baseline.}
+        by_kind: {type: object, additionalProperties: {type: integer}}
+        pending_accounts: {type: integer}
+        new_repos_7d: {type: integer}
+    Finding:
+      type: object
+      required: [id, forge, key, kind, serious, repo, url, detail, state, baseline, first_seen, last_seen, gone_at,
+        ignored_at, ignored_by]
+      properties:
+        id: {type: integer}
+        forge: {type: string}
+        key: {type: string, description: Stable across rounds.}
+        kind:
+          type: string
+          description: |
+            PE (an executable), BIN (an executable, installer or macro extension), PAT (a
+            suspicious pattern), WF (a CI workflow), SCHED (a CI schedule), REL (a risky
+            attachment), PKG (a package), PAGES (a published site), HEAVY (heavy runner use).
+        serious: {type: boolean}
+        repo: {type: string}
+        url: {type: string, description: "The repository in a browser; empty when its forge left the file."}
+        detail: {type: string, description: "From someone else's repository: cleaned and cut at 300 characters."}
+        state: {type: string, enum: [open, ignored, excepted, gone]}
+        baseline: {type: boolean, description: Already there when fareja first looked; not news.}
+        first_seen: {$ref: "#/components/schemas/Time"}
+        last_seen: {$ref: "#/components/schemas/Time"}
+        gone_at: {$ref: "#/components/schemas/Time"}
+        ignored_at: {$ref: "#/components/schemas/Time"}
+        ignored_by: {type: string}

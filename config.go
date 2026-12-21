@@ -70,9 +70,8 @@ type fileConfig struct {
 	Family         string   `yaml:"family"`          // bolha (yellow) | gcn (red), VISUAL.md
 	TimeZone       string   `yaml:"timezone"`        // dates on the pages and the worker's default schedule
 	TrustedProxies []string `yaml:"trusted_proxies"` // whose X-Forwarded-For the rate limits believe
-	Notes          struct {
-		MaxLength int `yaml:"max_length"` // characters in one note (live)
-	} `yaml:"notes"`
+	// Forges is what fareja looks at (forges.go). The worker reads it again before each round.
+	Forges []forgeConfig `yaml:"forges"`
 	// reportKeys (report.go): vigia_central, panel, instance. Remove this line with report.go.
 	reportKeys `yaml:",inline"`
 	// Auth is goweb's "auth:" section (providers, session_ttl), read by auth.FromEnv at start.
@@ -84,11 +83,11 @@ type fileConfig struct {
 
 // live is what may change while the app runs; the rest waits for a restart.
 type live struct {
-	lang      string
-	maxLength int
+	lang   string
+	forges []forgeConfig
 }
 
-func (c fileConfig) live() live { return live{lang: c.Lang, maxLength: c.Notes.MaxLength} }
+func (c fileConfig) live() live { return live{lang: c.Lang, forges: c.Forges} }
 
 func (c fileConfig) location() *time.Location {
 	l, err := time.LoadLocation(c.TimeZone)
@@ -122,9 +121,6 @@ func parseConfig(b []byte) (fileConfig, error) {
 	if c.TimeZone == "" {
 		c.TimeZone = "America/Sao_Paulo"
 	}
-	if c.Notes.MaxLength == 0 {
-		c.Notes.MaxLength = 500
-	}
 	switch {
 	case c.BaseURL != "" && !strings.HasPrefix(c.BaseURL, "https://"):
 		return c, errors.New("base_url must be an https URL (the sign-in cookies are Secure)")
@@ -132,8 +128,9 @@ func parseConfig(b []byte) (fileConfig, error) {
 		return c, fmt.Errorf("lang must be pt or en, got %q", c.Lang)
 	case c.Family != "bolha" && c.Family != "gcn":
 		return c, fmt.Errorf("family must be bolha or gcn, got %q", c.Family)
-	case c.Notes.MaxLength < 1 || c.Notes.MaxLength > 10000:
-		return c, errors.New("notes.max_length must be 1-10000")
+	}
+	if err := checkForges(c.Forges); err != nil {
+		return c, err
 	}
 	if _, err := time.LoadLocation(c.TimeZone); err != nil {
 		return c, fmt.Errorf("timezone: %q is not a zone like America/Sao_Paulo", c.TimeZone)
