@@ -173,3 +173,25 @@ func sortStrings(s []string) []string {
 	}
 	return out
 }
+
+// TestRoundCIByForge: a CI file counts only on the forge that runs it.
+func TestRoundCIByForge(t *testing.T) {
+	files := map[string]map[string]string{"a/b": {
+		".gitlab-ci.yml":           "job:\n  script: [x]\n",
+		".github/workflows/ci.yml": "on:\n  schedule:\n    - cron: '1 * * * *'\n",
+	}}
+	for kind, want := range map[string]string{"gitlab": "WF .gitlab-ci.yml", "forgejo": "SCHED .github/workflows/ci.yml (1 * * * *)|WF .github/workflows/ci.yml"} {
+		f := &memForge{kind: kind, repos: []forge.Repo{{Path: "a/b", Archive: "x"}}, files: files}
+		res, err := Round(context.Background(), f, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, x := range res.Findings {
+			got = append(got, x.Kind+" "+x.Detail)
+		}
+		if strings.Join(sortStrings(got), "|") != want {
+			t.Errorf("%s: %v, want %s", kind, got, want)
+		}
+	}
+}

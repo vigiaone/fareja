@@ -73,6 +73,12 @@ func main() {
 		switch os.Args[1] {
 		case "worker":
 			os.Exit(runWorker(os.Args[2:], os.Stderr))
+		case "scan":
+			if err := runScan(os.Args[2:], os.Getenv, os.Stdout, os.Stderr); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
 		case "user", "token":
 			if err := runCLI(os.Args[1], os.Args[2:], os.Stdin, os.Stdout); err != nil {
 				fmt.Fprintln(os.Stderr, err)

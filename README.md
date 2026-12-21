@@ -42,6 +42,13 @@ On each forge, through its API only (docs/decisions/0003):
   workflows outside the trusted groups and their schedules;
 - on Forgejo, the shared runner's time per repository in 24 hours.
 
+To try a forge and a token before they go in the config file, or to compare a round with another
+scanner, `fareja scan` runs one round and prints it as JSON, storing nothing and telling nobody:
+
+```sh
+FAREJA_T=... fareja scan -forge forgejo -url https://forge.example -token-env FAREJA_T
+```
+
 **Known gap:** Forgejo's API has no listing of files attached to issues, only to releases, so
 those are not seen.
 

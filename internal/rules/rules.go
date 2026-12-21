@@ -201,7 +201,8 @@ func (s *scanner) file(name string, size int64, r io.Reader, checkMZ bool) error
 		return nil
 	}
 	for _, m := range patRE.FindAll(buf, -1) {
-		s.add(Pat, name+": "+strings.ToLower(strings.TrimSpace(string(m))))
+		// the border the xmrig pattern needs is not part of what was found
+		s.add(Pat, name+": "+strings.ToLower(strings.Trim(string(m), " \t()[]{}'\"|,;=<>`")))
 	}
 	return nil
 }

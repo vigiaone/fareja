@@ -164,8 +164,8 @@ func Round(ctx context.Context, f forge.Forge, o Options) (*Result, error) {
 			res.Read = append(res.Read, r.Path)
 		}
 		for _, h := range hits {
-			if ours && (h.Kind == rules.Flow || h.Kind == rules.Sched) {
-				continue // our own CI and its schedules are expected
+			if (h.Kind == rules.Flow || h.Kind == rules.Sched) && (ours || !runs(f.Kind(), h.Detail)) {
+				continue // our own CI is expected, and a file this forge does not run is not CI here
 			}
 			add(h.Kind, r.Path, h.Detail)
 		}
@@ -210,6 +210,15 @@ func Clean(s string) string {
 		n++
 	}
 	return b.String()
+}
+
+// runs says whether a forge runs the CI file at path (a Sched detail starts with the path):
+// GitLab runs .gitlab-ci.yml, Forgejo the workflows under .forgejo, .gitea and .github.
+func runs(forgeKind, path string) bool {
+	if forgeKind == "gitlab" {
+		return strings.HasPrefix(path, ".gitlab-ci.yml")
+	}
+	return !strings.HasPrefix(path, ".gitlab-ci.yml")
 }
 
 func trusted(path string, prefixes []string) bool {
