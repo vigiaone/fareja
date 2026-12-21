@@ -58,7 +58,7 @@ go run . worker                              # the jobs
 | `*_test.go` | `testdb_test.go` (the test database and the signed-in fixture), one test file per area |
 | `config.example.yaml`, `.env.example`, `fareja.env.example`, `docker-compose.yml`, `Dockerfile` | how it runs (README > Install); change them with the README |
 | `.gitlab-ci.yml` | shared security stage + tests on both databases + image build on `main` |
-| `docs/decisions/` | decisions that are expensive to change (0002: YAML-first config, 0003: read the forges through the API) |
+| `docs/decisions/` | decisions that are expensive to change (0002: YAML-first config, 0003: read the forges through the API, 0004: findings and exceptions) |
 
 ## Rules a change must keep
 
