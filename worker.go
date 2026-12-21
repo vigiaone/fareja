@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/confkit"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/jobs"
+	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/jobs"
 	"gitlab.gutocarvalho.net/open/vigia/fareja/internal/forge"
 	"gitlab.gutocarvalho.net/open/vigia/fareja/internal/scan"
 )

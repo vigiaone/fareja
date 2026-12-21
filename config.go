@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/confkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
 )
 
 // Configuration is YAML first (goweb decision 0011, this repo's docs/decisions/0002): the app's

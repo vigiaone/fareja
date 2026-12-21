@@ -46,7 +46,7 @@ func TestSecurityHeadersEverywhere(t *testing.T) {
 	}
 }
 
-// The Ubuntu fonts synced from open/gcn/ui are served by the app and allowed by the CSP.
+// The Ubuntu fonts synced from open/base/ui are served by the app and allowed by the CSP.
 func TestFontsServed(t *testing.T) {
 	f := newFixture(t, "", "")
 	res, body := f.get(f.anon, "/assets/fonts/ubuntu-latin-400-normal.woff2")

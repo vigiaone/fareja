@@ -1,7 +1,7 @@
 # AGENTS.md — fareja
 
 
-fareja is one Go binary on [goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb): a panel
+fareja is one Go binary on [goweb](https://gitlab.gutocarvalho.net/open/base/goweb): a panel
 (server-rendered pages in pt and en, sign-in), a JSON API, a worker, one YAML config file, and
 PostgreSQL or SQLite. It looks at code forges (GitLab, Forgejo) for what nobody should host:
 malware, miners, stealers, phishing sites, executables and abuse of the shared CI runner. It reads
@@ -65,7 +65,7 @@ go run . worker                              # the jobs
 Each rule: what, the goweb decision behind it, the best example among our apps.
 
 1. **Shared code comes from goweb, never copied** (goweb 0002, 0006). Sign-in, API shape, tokens,
-   jobs, config, database helpers: `go get gitlab.gutocarvalho.net/open/gcn/goweb@vX`. A fix
+   jobs, config, database helpers: `go get gitlab.gutocarvalho.net/open/base/goweb@vX`. A fix
    goes to goweb first, then `go get` here. The look is the exception: copied from open/base/ui.
 2. **Config is YAML first** (goweb 0011, here 0002; monitora, rastreia). Every setting in
    `fareja.yaml`, decoded strictly; a secret only as a `*_env` variable name, resolved where it is
@@ -88,7 +88,7 @@ Each rule: what, the goweb decision behind it, the best example among our apps.
    (`TestUserCLI`, with a provider id that isn't `local`). Revoked sessions persist in the data
    directory.
 6. **The API follows goweb's standard** (goweb 0008, 0009,
-   [api-standard.md](https://gitlab.gutocarvalho.net/open/gcn/goweb/-/blob/main/docs/api-standard.md);
+   [api-standard.md](https://gitlab.gutocarvalho.net/open/base/goweb/-/blob/main/docs/api-standard.md);
    rastreia, registra). `/api/v1` on `api.Router`; reads with `RequireToken`, writes only with
    `RequireScope` and a named scope (a session never writes); objects with `version`, lists with
    `total/limit/offset` (`api.ParsePage`), errors from `api.Error`/`api.Fail`, `GET /health`.

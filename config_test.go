@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/confkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
 )
 
 func TestEnv(t *testing.T) {

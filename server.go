@@ -13,9 +13,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/apidocs"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/confkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/apidocs"
+	"gitlab.gutocarvalho.net/open/base/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
 	"gitlab.gutocarvalho.net/open/vigia/fareja/internal/relnotes"
 )
 

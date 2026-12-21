@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/dbkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/dbkit"
 	"gitlab.gutocarvalho.net/open/vigia/fareja/internal/scan"
 )
 

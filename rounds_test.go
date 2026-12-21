@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/pgkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/pgkit"
 	"gitlab.gutocarvalho.net/open/vigia/fareja/internal/forge"
 	"gitlab.gutocarvalho.net/open/vigia/fareja/internal/rules"
 	"gitlab.gutocarvalho.net/open/vigia/fareja/internal/scan"

@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/jobs"
+	"gitlab.gutocarvalho.net/open/base/goweb/jobs"
 	"gitlab.gutocarvalho.net/open/vigia/fareja/internal/scan"
 )
 

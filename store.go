@@ -7,11 +7,11 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/confkit"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/dbkit"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/jobs"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/pgkit"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/sqlitekit"
+	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/dbkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/jobs"
+	"gitlab.gutocarvalho.net/open/base/goweb/pgkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/sqlitekit"
 )
 
 // The data lives in PostgreSQL or in one SQLite file (goweb decision 0010): FAREJA_DB is a

@@ -25,8 +25,8 @@ import (
 	"time"
 	_ "time/tzdata" // the schedule's zone; distroless has no zoneinfo
 
-	"gitlab.gutocarvalho.net/open/gcn/goweb/auth"
-	"gitlab.gutocarvalho.net/open/gcn/goweb/confkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
 )
 
 //go:embed templates/*.html

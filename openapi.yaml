@@ -8,7 +8,7 @@ info:
     writes take only a Bearer token holding the route's scope (`findings:write`): a browser
     session never writes.
 
-    Shape shared by every app of the family (open/gcn/goweb, package api, decision 0009):
+    Shape shared by every app of the family (open/base/goweb, package api, decision 0009):
     JSON objects that carry `version`; lists under their own name with `total`, `limit` and
     `offset`; times in RFC 3339 UTC or `null`; errors as `{"error", "message", "fields"}`.
   license:

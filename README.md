@@ -181,7 +181,7 @@ config/fareja.yaml ──▶ both (read again every minute)
 ```
 
 Go, one static binary, server-rendered pages without inline code, shared code from
-[goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb) (sign-in, API, tokens, jobs, config,
+[goweb](https://gitlab.gutocarvalho.net/open/base/goweb) (sign-in, API, tokens, jobs, config,
 database) and the look from [open/base/ui](https://gitlab.gutocarvalho.net/open/base/ui).
 
 **Where data lives.** The database holds the rounds, the findings with their history, the
