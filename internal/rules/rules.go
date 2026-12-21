@@ -41,7 +41,7 @@ type Hit struct {
 type Limits struct {
 	MaxArchive int64 // bytes read from the decompressed archive in total
 	MaxFile    int64 // bytes of one file read for the patterns
-	MaxFiles   int   // files examined
+	MaxFiles   int   // files whose first bytes are read for the MZ check (the other checks see every file)
 	MaxPerKind int   // hits kept per kind
 }
 
@@ -81,16 +81,20 @@ var Patterns = []string{
 var (
 	patRE   = regexp.MustCompile(`(?im)` + strings.Join(Patterns, "|"))
 	binRE   = regexp.MustCompile(`(?i)\.(exe|dll|scr|msi|vbs|vbe|hta|lnk|jar|apk|iso|img|xll|docm|xlsm|pif)$`)
-	skipBin = regexp.MustCompile(`(?i)(gradle-wrapper\.jar|node_modules/|vendor/)`)
-	flowRE  = regexp.MustCompile(`^(\.gitlab-ci\.yml|\.(gitea|forgejo|github)/workflows/[^/]+\.ya?ml)$`)
-	cronRE  = regexp.MustCompile(`(?m)^\s*-?\s*cron:\s*["']?([^"'\n#]+?)["']?\s*(#.*)?$`)
+	skipBin = regexp.MustCompile(`(?i)((^|/)gradle/wrapper/gradle-wrapper\.jar$|(^|/)(node_modules|vendor)/)`)
+	vendRE  = regexp.MustCompile(`(?i)(^|/)node_modules/`)
+	// scriptRE: a file with one of these extensions is read for the patterns even when it has a
+	// NUL byte, so a NUL cannot hide a script from them.
+	scriptRE = regexp.MustCompile(`(?i)\.(sh|bash|zsh|ps1|psm1|bat|cmd|vbs|js|mjs|ts|py|rb|pl|php|lua|yml|yaml|json|txt|cfg|conf|ini)$`)
+	flowRE   = regexp.MustCompile(`^(\.gitlab-ci\.yml|\.(gitea|forgejo|github)/workflows/[^/]+\.ya?ml)$`)
+	cronRE   = regexp.MustCompile(`(?m)^\s*-?\s*cron:\s*["']?([^"'\n#]+?)["']?\s*(#.*)?$`)
 )
 
 // skipText: files the patterns are not run on (docs and minified bundles name these words
 // without being them).
 func skipText(p string) bool {
 	l := strings.ToLower(p)
-	return strings.HasSuffix(l, ".md") || strings.HasSuffix(l, ".min.js") || strings.Contains(l, "node_modules")
+	return strings.HasSuffix(l, ".md") || strings.HasSuffix(l, ".min.js") || vendRE.MatchString(p)
 }
 
 // ErrTooBig is returned when the archive is larger than MaxArchive; the hits found up to then
@@ -127,10 +131,7 @@ func Scan(r io.Reader, lim Limits) ([]Hit, error) {
 			continue
 		}
 		files++
-		if files > lim.MaxFiles {
-			break
-		}
-		if err := s.file(name, h.Size, tr); err != nil {
+		if err := s.file(name, h.Size, tr, files <= lim.MaxFiles); err != nil {
 			if counted.over {
 				return s.sorted(), ErrTooBig
 			}
@@ -167,7 +168,7 @@ func (s *scanner) sorted() []Hit {
 	return s.hits
 }
 
-func (s *scanner) file(name string, size int64, r io.Reader) error {
+func (s *scanner) file(name string, size int64, r io.Reader, checkMZ bool) error {
 	if binRE.MatchString(name) && !skipBin.MatchString(name) {
 		s.add(Bin, name)
 	}
@@ -184,12 +185,12 @@ func (s *scanner) file(name string, size int64, r io.Reader) error {
 		return err
 	}
 	// under 64 bytes it is too small to be an executable (the old scripts' threshold)
-	if size >= 64 && len(buf) >= 2 && buf[0] == 'M' && buf[1] == 'Z' {
+	if checkMZ && size >= 64 && len(buf) >= 2 && buf[0] == 'M' && buf[1] == 'Z' {
 		s.add(PE, name)
 		return nil
 	}
-	if binary(buf) {
-		return nil
+	if binary(buf) && !isFlow && !scriptRE.MatchString(name) {
+		return nil // binary data names these words by chance; git grep -I skipped it too
 	}
 	if isFlow {
 		for _, m := range cronRE.FindAllSubmatch(buf, -1) {

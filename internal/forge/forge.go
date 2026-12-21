@@ -84,10 +84,11 @@ type Forge interface {
 
 // client is the HTTP side both forges share: GET with the token, JSON, bounded bodies.
 type client struct {
-	base   string // https://host, no trailing slash
-	header string // Authorization or PRIVATE-TOKEN
-	value  string // its value
-	http   *http.Client
+	base   string       // https://host, no trailing slash
+	header string       // Authorization or PRIVATE-TOKEN
+	value  string       // its value
+	http   *http.Client // API calls: the whole call within a minute
+	stream *http.Client // archives: no total limit (the caller's context bounds it), headers within a minute
 	ua     string
 }
 
@@ -97,14 +98,21 @@ var ErrNotFound = errors.New("not found")
 const maxJSON = 32 << 20 // a page of the API is far smaller; this only stops a runaway body
 
 func newClient(base, header, value, ua string) *client {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.ResponseHeaderTimeout = 60 * time.Second
 	return &client{base: strings.TrimRight(base, "/"), header: header, value: value, ua: ua,
-		http: &http.Client{Timeout: 60 * time.Second, CheckRedirect: noRedirect}}
+		http:   &http.Client{Timeout: 60 * time.Second, CheckRedirect: noRedirect},
+		stream: &http.Client{Transport: tr, CheckRedirect: noRedirect}}
 }
 
 // noRedirect keeps the token on the forge: a redirect elsewhere is an error, not a follow.
 func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 func (c *client) get(ctx context.Context, path string, q url.Values) (*http.Response, error) {
+	return c.do(ctx, c.http, path, q)
+}
+
+func (c *client) do(ctx context.Context, hc *http.Client, path string, q url.Values) (*http.Response, error) {
 	u := c.base + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
@@ -116,7 +124,7 @@ func (c *client) get(ctx context.Context, path string, q url.Values) (*http.Resp
 	req.Header.Set(c.header, c.value)
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", c.ua)
-	resp, err := c.http.Do(req) // #nosec G107 -- the URL is the configured forge plus an API path
+	resp, err := hc.Do(req) // #nosec G107 -- the URL is the configured forge plus an API path
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +178,9 @@ func parseTime(s string) time.Time {
 // maxPages stops a listing that never ends (a forge bug, or a forge with far more than we expect).
 const maxPages = 500
 
-// pages calls fetch for page 1, 2, ... until it returns fewer items than per, or maxPages.
+// pages calls fetch for page 1, 2, ... until it returns fewer items than per, or maxPages. per
+// must not be above the forge's own cap, or a full page looks like the last one: GitLab allows
+// 100 per page, Forgejo 50 (max_response_items in /api/v1/settings/api).
 func pages(per int, fetch func(page int) (int, error)) error {
 	for p := 1; p <= maxPages; p++ {
 		n, err := fetch(p)
@@ -186,7 +196,7 @@ func pages(per int, fetch func(page int) (int, error)) error {
 
 // archive opens a streamed GET; the caller closes it.
 func (c *client) archive(ctx context.Context, path string, q url.Values) (io.ReadCloser, error) {
-	resp, err := c.get(ctx, path, q)
+	resp, err := c.do(ctx, c.stream, path, q)
 	if err != nil {
 		return nil, err
 	}

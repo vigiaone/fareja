@@ -5,10 +5,12 @@ package scan
 
 import (
 	"context"
-	"errors"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"gitlab.gutocarvalho.net/open/vigia/fareja/internal/forge"
 	"gitlab.gutocarvalho.net/open/vigia/fareja/internal/rules"
@@ -32,10 +34,17 @@ var RiskyUpload = []string{".exe", ".dll", ".scr", ".msi", ".bat", ".cmd", ".ps1
 
 // Options for one round.
 type Options struct {
-	Since        time.Time // the last round; zero = look at everything
-	Trusted      []string  // path prefixes (group/) of our own projects: their CI and sites are expected
-	HeavyMinutes int       // runner minutes in 24 h that make a repository "heavy"; 0 = off
-	MaxRepoKB    int64     // a repository larger than this is not downloaded; 0 = no limit
+	Since time.Time // the last round; zero = every account and repository is new
+	// Read is when each repository's content was last read in full (by Repo.Path). A repository
+	// missing here is read; one that failed is left out by the caller, so it is tried again.
+	Read map[string]time.Time
+	// Margin is how far back of Read a repository's activity still counts as new: GitLab updates
+	// last_activity_at about once an hour, so a push just before a round can look older.
+	Margin       time.Duration
+	RepoTimeout  time.Duration // for reading one repository's content; 0 = 10 minutes
+	Trusted      []string      // path prefixes (group/) of our own projects: their CI and sites are expected
+	HeavyMinutes int           // runner minutes in 24 h that make a repository "heavy"; 0 = off
+	MaxRepoKB    int64         // a repository larger than this is not downloaded; 0 = no limit
 	Limits       rules.Limits
 	Now          func() time.Time
 }
@@ -54,8 +63,9 @@ type Result struct {
 	Accounts []forge.Account // made since the last round, or waiting for approval
 	NewRepos []forge.Repo    // made since the last round
 	Findings []Finding
-	Scanned  int // repositories whose content was read
-	Repos    int // repositories seen
+	Read     []string // repositories whose content was read in full this round
+	Failed   []string // repositories whose content could not be read, or only in part
+	Repos    int      // repositories seen
 	Usage    []forge.Usage
 	Problems []string // what could not be read (one repository each); the round still counts
 }
@@ -67,6 +77,9 @@ func Round(ctx context.Context, f forge.Forge, o Options) (*Result, error) {
 	}
 	if o.Limits == (rules.Limits{}) {
 		o.Limits = rules.DefaultLimits
+	}
+	if o.RepoTimeout == 0 {
+		o.RepoTimeout = 10 * time.Minute
 	}
 	res := &Result{}
 	accts, err := f.Accounts(ctx, o.Since)
@@ -80,6 +93,7 @@ func Round(ctx context.Context, f forge.Forge, o Options) (*Result, error) {
 	}
 	res.Repos = len(repos)
 	add := func(kind, repo, detail string) {
+		repo, detail = Clean(repo), Clean(detail)
 		res.Findings = append(res.Findings, Finding{Key: Key(f.Kind(), kind, repo, detail),
 			Forge: f.Kind(), Kind: kind, Repo: repo, Detail: detail})
 	}
@@ -128,19 +142,25 @@ func Round(ctx context.Context, f forge.Forge, o Options) (*Result, error) {
 				}
 			}
 		}
-		if r.Archive == "" || !r.LastActivity.After(o.Since) && !o.Since.IsZero() {
-			continue // empty, or nothing changed since the last round: its findings stand
+		if r.Archive == "" {
+			continue // empty repository
+		}
+		if last, ok := o.Read[r.Path]; ok && !r.LastActivity.After(last.Add(-o.Margin)) {
+			continue // nothing changed since it was read: its findings stand
 		}
 		if o.MaxRepoKB > 0 && r.SizeKB > o.MaxRepoKB {
 			problem(r, "content", fmt.Errorf("%d MB, over the limit", r.SizeKB/1024))
+			res.Failed = append(res.Failed, r.Path)
 			continue
 		}
-		hits, err := content(ctx, f, r, o.Limits)
+		rctx, cancel := context.WithTimeout(ctx, o.RepoTimeout)
+		hits, err := content(rctx, f, r, o.Limits)
+		cancel()
 		if err != nil {
 			problem(r, "content", err)
-		}
-		if err == nil || errors.Is(err, rules.ErrTooBig) {
-			res.Scanned++
+			res.Failed = append(res.Failed, r.Path)
+		} else {
+			res.Read = append(res.Read, r.Path)
 		}
 		for _, h := range hits {
 			if ours && (h.Kind == rules.Flow || h.Kind == rules.Sched) {
@@ -161,9 +181,34 @@ func content(ctx context.Context, f forge.Forge, r forge.Repo, lim rules.Limits)
 	return rules.Scan(rc, lim)
 }
 
-// Key is the stable identity of a finding: the same thing found again has the same key.
+// Key is the stable identity of a finding: the same thing found again has the same key. It is a
+// hash, so a long or odd name from someone else's repository fits any index.
 func Key(forgeKind, kind, repo, detail string) string {
-	return forgeKind + "\t" + kind + "\t" + repo + "\t" + detail
+	h := sha256.Sum256([]byte(forgeKind + "\x00" + kind + "\x00" + repo + "\x00" + detail))
+	return hex.EncodeToString(h[:16])
+}
+
+// MaxText is the most runes kept of a name or detail that comes from someone else's repository.
+const MaxText = 300
+
+// Clean makes text from a forge safe to store and show: valid UTF-8, no control characters,
+// at most MaxText runes.
+func Clean(s string) string {
+	s = strings.ToValidUTF8(s, "\uFFFD")
+	var b strings.Builder
+	n := 0
+	for _, c := range s {
+		if n == MaxText {
+			b.WriteString("…")
+			break
+		}
+		if unicode.IsControl(c) || c == '\u2028' || c == '\u2029' {
+			c = ' '
+		}
+		b.WriteRune(c)
+		n++
+	}
+	return b.String()
 }
 
 func trusted(path string, prefixes []string) bool {

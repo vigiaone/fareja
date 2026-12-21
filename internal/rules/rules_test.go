@@ -129,3 +129,28 @@ func TestStripTop(t *testing.T) {
 		}
 	}
 }
+
+// TestScanNoEasyEscape: the exclusions match whole path parts, a NUL byte does not hide a script,
+// and the MZ cap does not stop the other checks.
+func TestScanNoEasyEscape(t *testing.T) {
+	lim := DefaultLimits
+	lim.MaxFiles = 1
+	got, err := Scan(archive(t, map[string]string{
+		"a.txt":                   "first file, uses the MZ budget",
+		"myvendor/x.exe":          "x",                     // not vendor/
+		"node_modules_evil/y.exe": "y",                     // not node_modules/
+		"evil-gradle-wrapper.jar": "z",                     // not gradle/wrapper/
+		"run.sh":                  "\x00\x00xmrig -o pool", // NUL in a script
+		"zz/late.ps1":             "Invoke-Expression $x",
+	}), lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := kinds(got)
+	if len(k[Bin]) != 3 {
+		t.Errorf("BIN = %q, want the three look-alikes", k[Bin])
+	}
+	if len(k[Pat]) != 2 {
+		t.Errorf("PAT = %q, want run.sh and zz/late.ps1", k[Pat])
+	}
+}

@@ -78,7 +78,8 @@ func TestRound(t *testing.T) {
 		usage:    map[string]forge.Usage{"them/quiet": {Repo: "them/quiet", Runs: 30, Minutes: 400}},
 		failRepo: "them/broken",
 	}
-	res, err := Round(context.Background(), f, Options{Since: since, Trusted: []string{"ours/"}, HeavyMinutes: 180,
+	res, err := Round(context.Background(), f, Options{Since: since, Read: map[string]time.Time{"them/quiet": since},
+		Margin: time.Hour, Trusted: []string{"ours/"}, HeavyMinutes: 180,
 		MaxRepoKB: 500000, Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
@@ -102,8 +103,9 @@ func TestRound(t *testing.T) {
 	if strings.Join(f.opened, ",") != "ours/app,them/new,them/broken" {
 		t.Errorf("opened = %v", f.opened)
 	}
-	if res.Scanned != 2 || len(res.Problems) != 2 || len(res.NewRepos) != 1 || len(res.Accounts) != 1 {
-		t.Errorf("scanned=%d problems=%v new=%d accounts=%d", res.Scanned, res.Problems, len(res.NewRepos), len(res.Accounts))
+	if strings.Join(res.Read, ",") != "ours/app,them/new" || strings.Join(res.Failed, ",") != "them/huge,them/broken" ||
+		len(res.Problems) != 2 || len(res.NewRepos) != 1 || len(res.Accounts) != 1 {
+		t.Errorf("read=%v failed=%v problems=%v new=%d accounts=%d", res.Read, res.Failed, res.Problems, len(res.NewRepos), len(res.Accounts))
 	}
 	k := res.Findings[0].Key
 	if k != Key("forgejo", res.Findings[0].Kind, res.Findings[0].Repo, res.Findings[0].Detail) {
@@ -111,12 +113,34 @@ func TestRound(t *testing.T) {
 	}
 }
 
-// TestRoundFirst: with no last round, every repository with content is read.
-func TestRoundFirst(t *testing.T) {
-	f := &memForge{kind: "gitlab", repos: []forge.Repo{{Path: "a/b", Archive: "x"}}}
-	res, err := Round(context.Background(), f, Options{})
-	if err != nil || res.Scanned != 1 {
-		t.Fatalf("scanned=%v err=%v", res, err)
+// TestRoundRead: a repository is read when it was never read in full (first round, or it failed
+// last time), or when its activity is newer than its last read minus the margin.
+func TestRoundRead(t *testing.T) {
+	read := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	f := &memForge{kind: "gitlab", repos: []forge.Repo{
+		{Path: "a/never", Archive: "x", LastActivity: read.Add(-48 * time.Hour)},  // failed before: not in Read
+		{Path: "a/quiet", Archive: "x", LastActivity: read.Add(-2 * time.Hour)},   // older than read - margin
+		{Path: "a/edge", Archive: "x", LastActivity: read.Add(-30 * time.Minute)}, // inside the margin
+	}}
+	res, err := Round(context.Background(), f, Options{Since: read, Margin: time.Hour,
+		Read: map[string]time.Time{"a/quiet": read, "a/edge": read}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(f.opened, ",") != "a/never,a/edge" {
+		t.Errorf("opened = %v", f.opened)
+	}
+	_ = res
+}
+
+func TestCleanAndKey(t *testing.T) {
+	in := "bad\xff\x00name\u2028" + strings.Repeat("x", 400)
+	got := Clean(in)
+	if !strings.HasPrefix(got, "bad\uFFFD name ") || len([]rune(got)) != MaxText+1 {
+		t.Errorf("Clean = %q (%d runes)", got[:20], len([]rune(got)))
+	}
+	if Key("gitlab", "PAT", "a/b", "x") == Key("gitlab", "PAT", "a/b", "y") || len(Key("g", "k", "r", strings.Repeat("d", 5000))) != 32 {
+		t.Error("keys must differ by detail and have a fixed size")
 	}
 	_ = rules.DefaultLimits
 }

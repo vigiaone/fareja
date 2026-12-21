@@ -29,6 +29,22 @@ Mastodon or OpenID Connect providers listed in the config file; each has a level
 
 Release notes are at `/release-notes` (and `/release-notes.json`).
 
+## What fareja looks at
+
+On each forge, through its API only (docs/decisions/0003):
+
+- accounts made since the last round, and accounts waiting for approval;
+- repositories made since the last round, with where a mirror comes from;
+- attached files with an executable, installer or archive extension; packages in the registry
+  (GitLab); static sites outside the trusted groups (GitLab Pages);
+- in the default branch of each repository that changed: Windows executables (MZ), files with an
+  executable or macro extension, text that matches a stealer, miner or exfiltration pattern, CI
+  workflows outside the trusted groups and their schedules;
+- on Forgejo, the shared runner's time per repository in 24 hours.
+
+**Known gap:** Forgejo's API has no listing of files attached to issues, only to releases, so
+those are not seen.
+
 ## Notes
 
 The example resource. Viewers read the notes, editors add and delete them on `/notes`; the API

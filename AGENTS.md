@@ -3,7 +3,10 @@
 
 fareja is one Go binary on [goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb): a panel
 (server-rendered pages in pt and en, sign-in), a JSON API, a worker, one YAML config file, and
-PostgreSQL or SQLite. Its example resource is notes.
+PostgreSQL or SQLite. It looks at code forges (GitLab, Forgejo) for what nobody should host:
+malware, miners, stealers, phishing sites, executables and abuse of the shared CI runner. It reads
+them only through their APIs (decision 0003). The panel still carries the template's example
+resource, notes, until the findings pages replace it.
 
 ## Commands
 
@@ -43,13 +46,16 @@ go run . worker                              # the jobs
 | `report.go` | reporting to vigia and headless mode, off by default; removable (see rule 12) |
 | `i18n.go` | every text in pt and en; language from `?lang=`, cookie, Accept-Language, the file's `lang` |
 | `version.go` | version `X.Y.Z-BUILD` from `VERSION` + CI build number; releases from `CHANGELOG.md` |
+| `internal/forge/` | the readers of GitLab and Forgejo: accounts, repositories, uploads, packages, sites, runner use, archives; GET only, no redirects |
+| `internal/rules/` | what is looked for in a repository's `.tar.gz`: MZ executables, risky extensions, patterns, CI workflows and their schedules; read in memory with caps |
+| `internal/scan/` | one round over one forge: which repositories to read, the findings with stable keys, what failed |
 | `internal/relnotes/` | copy of open/gcn/relnotes (update with its `sync.sh`, never by hand) |
 | `templates/` | `base.html` (head/foot), one file per page, `error.html`; the API page is goweb's |
 | `assets/` | `style.css` and `fonts/` (copies from open/gcn/ui, never edited here), `app.css` (ours) |
 | `*_test.go` | `testdb_test.go` (the test database and the signed-in fixture), one test file per area |
 | `config.example.yaml`, `.env.example`, `fareja.env.example`, `docker-compose.yml`, `Dockerfile` | how it runs (README > Install); change them with the README |
 | `.gitlab-ci.yml` | shared security stage + tests on both databases + image build on `main` |
-| `docs/decisions/` | decisions that are expensive to change (0002: YAML-first config) |
+| `docs/decisions/` | decisions that are expensive to change (0002: YAML-first config, 0003: read the forges through the API) |
 
 ## Rules a change must keep
 
