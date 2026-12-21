@@ -1,0 +1,149 @@
+# AGENTS.md — fareja
+
+
+fareja is one Go binary on [goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb): a panel
+(server-rendered pages in pt and en, sign-in), a JSON API, a worker, one YAML config file, and
+PostgreSQL or SQLite. Its example resource is notes.
+
+## Commands
+
+```sh
+gofmt -l .                  # must print nothing
+go vet ./...
+go test -p 1 ./...          # SQLite (no -race: CI builds with CGO_ENABLED=0)
+# the same on PostgreSQL (CI runs both); locally, a throwaway server:
+#   docker run -d --name pg -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55432:5432 postgres:17-alpine
+GOWEB_TEST_BACKEND=postgres GOWEB_TEST_POSTGRES='postgres://postgres@127.0.0.1:55432/postgres?sslmode=disable' go test -p 1 ./...
+go install golang.org/x/vuln/cmd/govulncheck@v1.9.0 && "$(go env GOPATH)/bin/govulncheck" ./...
+~/storage/bin/sec-check .   # the CI security gates, locally
+docker build --build-arg BUILD=local -t fareja:local .
+```
+
+Run it locally (SQLite in `./data`, a local account):
+
+```sh
+cp config.example.yaml fareja.yaml            # gitignored
+export FAREJA_CONFIG=fareja.yaml FAREJA_SECRET=$(openssl rand -hex 32) FAREJA_AUTH_KEY=$(openssl rand -hex 32)
+go run . user add ana editor                 # prints a password; TOTP from admin up
+go run . &                                   # the panel on :8080
+go run . worker                              # the jobs
+```
+
+## Map
+
+| File | What it holds |
+|---|---|
+| `main.go` | commands (serve, `worker`, `user`, `token`, `-healthcheck`), the HTTP server with its timeouts, graceful shutdown |
+| `config.go` | the environment (listen, data dir, DB, config path) and `fareja.yaml`: strict decode, defaults, checks, the Reloader with the last good copy, the sign-in built from the file |
+| `store.go` | PostgreSQL or SQLite, the app's migrations then goweb's (jobs, confkit) then the optional parts'; notes and summaries |
+| `server.go` | routes, security headers, panic recovery, page rendering, error pages, `/api-docs` |
+| `pages.go` | the notes pages and the runs page (forms behind `Require` + `CSRF`) |
+| `api.go`, `openapi.yaml` | `/api/v1` on goweb's `api.Router`: health, notes (list, create, delete); the contract, embedded |
+| `worker.go` | `fareja worker`: goweb's `jobs.Runner` with the example job, reload between ticks |
+| `report.go` | reporting to vigia and headless mode, off by default; removable (see rule 12) |
+| `i18n.go` | every text in pt and en; language from `?lang=`, cookie, Accept-Language, the file's `lang` |
+| `version.go` | version `X.Y.Z-BUILD` from `VERSION` + CI build number; releases from `CHANGELOG.md` |
+| `internal/relnotes/` | copy of open/gcn/relnotes (update with its `sync.sh`, never by hand) |
+| `templates/` | `base.html` (head/foot), one file per page, `error.html`; the API page is goweb's |
+| `assets/` | `style.css` and `fonts/` (copies from open/gcn/ui, never edited here), `app.css` (ours) |
+| `*_test.go` | `testdb_test.go` (the test database and the signed-in fixture), one test file per area |
+| `config.example.yaml`, `.env.example`, `fareja.env.example`, `docker-compose.yml`, `Dockerfile` | how it runs (README > Install); change them with the README |
+| `.gitlab-ci.yml` | shared security stage + tests on both databases + image build on `main` |
+| `docs/decisions/` | decisions that are expensive to change (0002: YAML-first config) |
+
+## Rules a change must keep
+
+Each rule: what, the goweb decision behind it, the best example among our apps.
+
+1. **Shared code comes from goweb, never copied** (goweb 0002, 0006). Sign-in, API shape, tokens,
+   jobs, config, database helpers: `go get gitlab.gutocarvalho.net/open/gcn/goweb@vX`. A fix
+   goes to goweb first, then `go get` here. The look is the exception: copied from open/gcn/ui.
+2. **Config is YAML first** (goweb 0011, here 0002; monitora, rastreia). Every setting in
+   `fareja.yaml`, decoded strictly; a secret only as a `*_env` variable name, resolved where it is
+   used (`confkit.Env`), never in an error. The environment holds only listen, data dir, DB,
+   config path and secrets; goweb's other `FAREJA_*` are hidden (`authEnv`,
+   `TestSettingsFromFileOnly`). A changed file is reloaded; a broken one is refused and the
+   last good one stays, across restarts (`TestReload`). New keys: in `fileConfig`, checked in
+   `parseConfig`, in `config.example.yaml` (`TestConfigFile` parses it), live or in `restartOnly`.
+3. **Both databases** (goweb 0010; registra `store.go`). `FAREJA_DB` is a DSN or a file. SQL once
+   with `?` (`dbkit.Rebind`), `RETURNING id` instead of `LastInsertId`, times as UTC text
+   (`dbkit.TimeLayout`, `dbkit.ParseTime`). Migrations only append: a released step is never
+   edited or reordered; goweb's come after the app's first ones. Store tests use `testDB` and
+   run on both (`GOWEB_TEST_BACKEND=postgres`); CI runs both.
+4. **Sign-in is goweb's** (goweb 0003, 0004, 0007; rastreia). Local accounts by default, other
+   providers in `auth:`. Every page that shows data needs `Require(auth.Viewer)`; a form that
+   changes something `Require(auth.Editor, CSRF(...))` (`TestNotesPages`). Never write sign-in
+   code here.
+5. **Accounts end with their tokens** (goweb 0015; rastreia). `Local.Tokens` is set for
+   `/admin/users`, and `fareja user` runs `Local.CLI()` built from the same config as the server
+   (`TestUserCLI`, with a provider id that isn't `local`). Revoked sessions persist in the data
+   directory.
+6. **The API follows goweb's standard** (goweb 0008, 0009,
+   [api-standard.md](https://gitlab.gutocarvalho.net/open/gcn/goweb/-/blob/main/docs/api-standard.md);
+   rastreia, registra). `/api/v1` on `api.Router`; reads with `RequireToken`, writes only with
+   `RequireScope` and a named scope (a session never writes); objects with `version`, lists with
+   `total/limit/offset` (`api.ParsePage`), errors from `api.Error`/`api.Fail`, `GET /health`.
+   `openapi.yaml` and the routes change together (`TestAPISpec`); `TestAPI` covers scopes.
+7. **People make their own read tokens on `/api-docs`** (goweb 0014; rastreia, vigia). goweb's
+   `apidocs` page with `auth.WebTokens`: 1, 7 or 30 days, owned, read only. Write scopes only
+   from `fareja token add` (`TestAPIDocsPage`).
+8. **Background work is in the worker, scheduled in the database** (goweb 0006; rastreia
+   `worker.go`). `fareja worker`, same image, own container; `jobs.Runner` with a handler for the
+   periodic and the daily kind; "run now" is `Enqueue(kind, jobs.ManualKey(kind), ...)`. Nothing
+   in cron; the panel never runs a job itself (`TestWorker`). Keep each job inside `workerLease`.
+9. **Notifications are not here.** When the app needs them, use goweb's `notify` the way
+   rastreia does (channels on the web, the worker sends, each app formats its own text).
+10. **Security headers on every response**, errors, assets, sign-in and the API included: strict
+    CSP without `unsafe-inline`, `nosniff`, `Referrer-Policy`, frame denial
+    (`TestSecurityHeadersEverywhere`); no inline script, style or handler in any page
+    (`TestPagesHaveNothingInline`). Loosen one directive only, with the reason beside it.
+11. **No internal detail on a page or in an API answer.** Errors are logged; the visitor gets the
+    translated status (`renderError`), the API `internal` (`apiFail`). Panics cost one request a
+    500 (`TestPanicIsContained`).
+12. **Reporting to vigia stays in `report.go`** (goweb 0013; registra `report.go`). Off without
+    `vigia_central`; the token variable must start with `VIGIA_CENTRAL_`; `panel: false` makes the
+    installation headless (the worker serves `/healthz` on loopback; the panel refuses to start).
+    It plugs in from its `init` (the hooks at the top of config.go); nothing else calls it.
+    **To remove it** from an app that will never report: delete `report.go` and
+    `report_test.go`, the `reportKeys` line in `fileConfig` (config.go) and the commented keys
+    in `config.example.yaml`. What an app reports is a kind defined in
+    goweb/report first, queued in the same transaction as the change.
+13. **The healthcheck follows `FAREJA_LISTEN`** in every form (`TestHealthURL`); never hardcode the
+    port elsewhere.
+14. **Timeouts and limits.** Server read/write/idle timeouts and a header limit; every handler
+    inside `WriteTimeout`; every body limited (`limitBody` on forms, `MaxBytesReader` on the
+    API); outbound clients with a timeout.
+15. **Both languages** for every text (`TestTextsInBothLanguages`); e-mails and messages too.
+16. **Container**: static binary, distroless nonroot (65532), read-only root, no capabilities,
+    `no-new-privileges`, a memory limit (docker-compose.yml).
+17. **The look is [VISUAL.md](VISUAL.md)**, from open/gcn/ui: `assets/style.css`, `assets/fonts/`
+    and `VISUAL.md` are copies made by its `sync.sh` and its `check.sh` must pass; app rules go
+    in `assets/app.css`. `family` (`bolha` yellow, `gcn` red) sets the accent; `new.sh` picks
+    it from the path (`TestFamily`).
+18. **Tests run in CI for real**, offline (fake upstreams with httptest), on both databases. A
+    test skipped in CI is a gap. A behaviour change comes with its test.
+19. **Expensive decisions are written down** in `docs/decisions/`, in the same commit as the change.
+
+## Releasing
+
+- `VERSION` holds `X.Y.Z`; CI adds the build number (`X.Y.Z-BUILD`, in the footer and in
+  `/release-notes.json`). A fix is a patch, a feature or option a minor, a breaking change a
+  major; docs, tests or CI alone need no bump.
+- Every version needs its `CHANGELOG.md` entry (`TestChangelogHasVersion`). It is also the public
+  `/release-notes` page: write it for the people who use the app. Unreleased work can sit under
+  `## Unreleased`.
+- Images go to `registry.gutocarvalho.net/images/<app>` (never the project's own registry). Pin
+  the immutable `X.Y.Z-BUILD` tag in deployments.
+- Upgrading goweb: read its CHANGELOG, `go get ...@vX.Y.Z`, run both test rounds.
+- Code, comments, commits and the README in English; the pages in pt and en. Small commits whose
+  message says why.
+
+## Security checks
+
+CI runs `go vet`, the `gofmt` check, the tests on both databases and govulncheck, and the shared
+security stage from open/gcn/ci-templates: betterleaks, govulncheck and trivy block; gosec,
+semgrep, hadolint, yamllint, shellcheck and poutine inform. Locally, `~/storage/bin/sec-check .`
+runs the same gates. Fix findings at the root; for a false positive use a narrow
+`#nosec G### -- reason`, never a broader exception. Before a release that touches sign-in,
+permissions, outbound requests or user content, also review it by hand (`bolha-sec` modes 1+2):
+scanners don't see authorization.

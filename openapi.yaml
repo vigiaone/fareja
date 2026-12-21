@@ -1,0 +1,267 @@
+openapi: 3.1.0
+info:
+  title: fareja API
+  version: "1"
+  summary: The notes of fareja, read and written by scripts and agents.
+  description: |
+    Everything the panel shows, as JSON. Reads take a token or a signed-in browser session;
+    writes take only a Bearer token holding the route's scope (`notes:write`): a browser session
+    never writes.
+
+    Shape shared by every app of the family (open/gcn/goweb, package api, decision 0009):
+    JSON objects that carry `version`; lists under their own name with `total`, `limit` and
+    `offset`; times in RFC 3339 UTC or `null`; errors as `{"error", "message", "fields"}`.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: /
+security:
+  - bearer: []
+  - session: []
+tags:
+  - name: notes
+  - name: meta
+paths:
+  /api/v1/health:
+    get:
+      tags: [meta]
+      operationId: health
+      summary: The app's health in the family's common format
+      description: |
+        `checks` has `database`, `worker` (degraded when it has not ticked in the last 90 s
+        or never ran) and, with a config file, `config` (degraded while a refused file keeps
+        the last good one in use).
+      responses:
+        "200":
+          description: ok or degraded.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Health"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "503":
+          description: down (the database is unreachable).
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Health"}
+  /api/v1/notes:
+    get:
+      tags: [notes]
+      operationId: listNotes
+      summary: The notes, newest first
+      parameters:
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: A page of notes.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/List"
+                  - type: object
+                    required: [version, notes]
+                    properties:
+                      version: {type: string}
+                      notes:
+                        type: array
+                        items: {$ref: "#/components/schemas/Note"}
+        "400": {$ref: "#/components/responses/BadParameter"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/Internal"}
+    post:
+      tags: [notes]
+      operationId: createNote
+      summary: Add a note
+      security:
+        - bearer: [notes:write]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text: {type: string, description: "1 to notes.max_length characters (500 by default), trimmed."}
+      responses:
+        "201":
+          description: The note as stored; created_by is `token:<name>`.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, note]
+                properties:
+                  version: {type: string}
+                  note: {$ref: "#/components/schemas/Note"}
+        "400": {$ref: "#/components/responses/BadBody"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "422": {$ref: "#/components/responses/Invalid"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/notes/{id}:
+    delete:
+      tags: [notes]
+      operationId: deleteNote
+      summary: Delete a note
+      security:
+        - bearer: [notes:write]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The note's id.
+          schema: {type: integer, minimum: 1}
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, deleted]
+                properties:
+                  version: {type: string}
+                  deleted: {type: integer}
+        "400": {$ref: "#/components/responses/BadParameter"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/openapi.json:
+    get:
+      tags: [meta]
+      operationId: openapi
+      summary: This document, as JSON
+      security: []
+      responses:
+        "200":
+          description: The OpenAPI 3.1 document. Public; it holds no data.
+          content:
+            application/json:
+              schema: {type: object}
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: |
+        `fareja_<id>_<secret>`. Read tokens are made on `/api-docs` (1, 7 or 30 days) or with
+        `fareja token add <name> --days N`; a writing token only on the command line:
+        `fareja token add <name> --days N --scope read --scope notes:write`.
+    session:
+      type: apiKey
+      in: cookie
+      name: session
+      description: A signed-in browser session also reads, so the URLs open in a browser. It never writes.
+  parameters:
+    limit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+    offset:
+      name: offset
+      in: query
+      schema: {type: integer, minimum: 0, maximum: 1000000, default: 0}
+  responses:
+    BadParameter:
+      description: A parameter out of range (`bad_parameter`).
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    BadBody:
+      description: 'Not one JSON object with known fields only (`bad_json`).'
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    Unauthorized:
+      description: No token, or a bad or expired one.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    Forbidden:
+      description: The token lacks the route's scope, or a browser session tried to write.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    NotFound:
+      description: No such note (`not_found`).
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    Invalid:
+      description: '`invalid`, with `fields`: `text` with code `empty` or `too_long`.'
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    TooMany:
+      description: Repeated bad tokens from one address.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+    Internal:
+      description: Logged by the app; the answer never carries the detail.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Problem"}
+  schemas:
+    Time:
+      description: RFC 3339 in UTC, or null when unknown.
+      oneOf:
+        - {type: string, format: date-time}
+        - {type: "null"}
+    List:
+      type: object
+      required: [total, limit, offset]
+      properties:
+        total: {type: integer, description: Items in the whole list.}
+        limit: {type: integer}
+        offset: {type: integer}
+    Problem:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: >-
+            unauthorized, forbidden, too_many_attempts, bad_parameter, bad_json, not_found,
+            invalid, internal
+        message: {type: string}
+        fields:
+          type: array
+          items:
+            type: object
+            properties:
+              field: {type: string}
+              code: {type: string}
+    Health:
+      type: object
+      required: [app, version, status, checks]
+      properties:
+        app: {type: string}
+        version: {type: string}
+        status: {type: string, enum: [ok, degraded, down]}
+        checks:
+          type: object
+          additionalProperties:
+            type: object
+            required: [status]
+            properties:
+              status: {type: string, enum: [ok, degraded, down]}
+              detail: {type: string}
+              at: {$ref: "#/components/schemas/Time"}
+    Note:
+      type: object
+      required: [id, text, created_by, created_at]
+      properties:
+        id: {type: integer}
+        text: {type: string}
+        created_by: {type: string, description: "`<provider>:<account>` for a person, `token:<name>` for the API."}
+        created_at: {$ref: "#/components/schemas/Time"}

@@ -1,0 +1,149 @@
+# fareja
+
+
+One-line description of what fareja does and for whom.
+
+## Contents
+
+- [How it works](#how-it-works)
+- [Notes](#notes)
+- [Install](#install)
+- [API](#api)
+- [Architecture](#architecture)
+- [Testing and security](#testing-and-security)
+- [Development](#development)
+- [License](#license)
+
+## How it works
+
+fareja has a **panel** (pages in Portuguese and English: the browser's language, or the PT/EN
+links), an **API** under `/api/v1` for scripts and agents, and a **worker** that runs the
+background jobs on a schedule kept in the database. People sign in with local accounts, or with
+Mastodon or OpenID Connect providers listed in the config file; each has a level:
+
+| Level | Sees and does |
+|---|---|
+| `viewer` | the notes and the runs |
+| `editor` | adds and deletes notes, runs the job now |
+| `admin` | everything, and manages the local accounts (`/admin/users`) |
+
+Release notes are at `/release-notes` (and `/release-notes.json`).
+
+## Notes
+
+The example resource. Viewers read the notes, editors add and delete them on `/notes`; the API
+does the same with tokens. Every day at midnight (in the config file's `timezone`) the worker
+counts them and records a summary; editors can run it now on `/runs`, which also shows the
+worker's last pulse, the schedule and the last jobs.
+
+## Install
+
+### 1. What you need
+
+- Docker with compose, and an address behind HTTPS for fareja (e.g. `fareja.example.org`): the
+  sign-in cookies need it.
+
+```sh
+git clone https://gitlab.gutocarvalho.net/open/vigia/fareja.git fareja && cd fareja
+cp .env.example .env                 # the database password, image and port (compose reads it)
+cp fareja.env.example fareja.env       # the panel's two secrets
+mkdir -p config && cp config.example.yaml config/fareja.yaml
+```
+
+Fill `.env` (`openssl rand -hex 24`) and `fareja.env` (two different `openssl rand -hex 32`).
+
+### 2. The config file
+
+Everything fareja does is set in `config/fareja.yaml` (commented in
+[`config.example.yaml`](config.example.yaml)): `base_url`, the language and look, the time zone,
+your proxy's address, and who signs in (`auth:`). Unknown keys are refused, and secrets are
+never in it: a key ending in `_env` names the variable holding the value (put it in `fareja.env`).
+fareja reads the file again every minute; a file that doesn't parse is refused and the last good
+one stays in use.
+
+### 3. Start
+
+```sh
+docker compose up -d
+docker compose logs fareja            # "fareja X listening on :8080"
+curl -s http://127.0.0.1:8080/healthz
+docker compose exec fareja /fareja user add ana admin   # prints a password; admins set up TOTP
+```
+
+Point your reverse proxy at `127.0.0.1:8080`, open `base_url` and sign in.
+
+### Upgrading
+
+In production pin the immutable `X.Y.Z-BUILD` tag in `.env` (`FAREJA_IMAGE`); to upgrade, change
+it to the new release (see [CHANGELOG](CHANGELOG.md)) and run
+`docker compose pull && docker compose up -d`. fareja migrates its tables at start.
+
+## API
+
+Everything the panel shows is under `/api/v1`, on goweb's API standard. The contract is at
+`/api/v1/openapi.json` and explained on `/api-docs`.
+
+**Tokens.** Signed in, make a read token on `/api-docs` (1, 7 or 30 days). A token that writes is
+made on the server, printed once:
+
+```sh
+docker compose exec fareja /fareja token add my-script --days 30 --scope read --scope notes:write
+docker compose exec fareja /fareja token list
+docker compose exec fareja /fareja token revoke <id>
+```
+
+| Route | Needs | What |
+|---|---|---|
+| `GET /api/v1/health` | token | database, worker and config file |
+| `GET /api/v1/notes` | token | the notes, newest first (`limit`, `offset`) |
+| `POST /api/v1/notes` | `notes:write` | add a note: `{"text": "..."}` |
+| `DELETE /api/v1/notes/{id}` | `notes:write` | delete a note |
+
+```sh
+curl -s -H "Authorization: Bearer $TOKEN" https://fareja.example.org/api/v1/notes?limit=10
+```
+
+## Architecture
+
+```
+browser ──HTTPS──▶ reverse proxy ──▶ fareja (panel + API) ──▶ PostgreSQL (or a SQLite file)
+                                     fareja worker ──────────▶ same database (schedule, queue, summaries)
+config/fareja.yaml ──▶ both (read again every minute)
+```
+
+Go, one static binary, server-rendered pages without inline code, shared code from
+[goweb](https://gitlab.gutocarvalho.net/open/gcn/goweb) (sign-in, API, tokens, jobs, config,
+database) and the look from [open/gcn/ui](https://gitlab.gutocarvalho.net/open/gcn/ui).
+
+**Where data lives.** The database holds the notes, the summaries, the worker's schedule and
+queue, and the last good copy of the config file. The data directory (`/data`) holds the local
+accounts (`users.json`), the API tokens (`tokens.json`, hashed) and the sessions ended by
+sign-out (`sessions.json`). Why the config is one file: [decision 0002](docs/decisions/0002-yaml-first-config.md).
+
+**Reporting to vigia** (optional, off by default): with `vigia_central` in the config file the
+worker sends what the app collects to the family's central platform, outbound only; with
+`panel: false` the installation is headless. See `report.go`.
+
+## Testing and security
+
+GitLab CI runs on every push: `go vet`, a `gofmt` check, the tests on SQLite and again on
+PostgreSQL, govulncheck, and the shared security stage (betterleaks, govulncheck and trivy block;
+gosec, semgrep, hadolint, yamllint, shellcheck and poutine inform). The image is published only
+from `main`. The tests run the real routes, templates and sign-in: security headers on every
+response and no inline code in any page, sign-in and CSRF on the forms, tokens and scopes on the
+API, the contract against the routes, the config file's reloading and last good copy, the
+worker's schedule and "run now", and accounts that take their tokens with them when removed.
+
+The image is distroless, runs as nonroot with a read-only filesystem and no capabilities.
+
+Report a vulnerability to contato@gutocarvalho.net, not in a public issue.
+
+## Development
+
+[AGENTS.md](AGENTS.md) is the guide for changing fareja, by hand or with a coding agent: the
+commands, a map of the code and the rules a change must keep, with the tests that guard each one.
+Costly choices are in [docs/decisions/](docs/decisions/).
+
+## License
+
+MIT. See [LICENSE](LICENSE).

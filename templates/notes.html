@@ -1,0 +1,33 @@
+{{template "head" .}}
+<section class="hero">
+  <p class="kicker">{{.T.kicker}}</p>
+  <h1>{{.T.notes_title}}</h1>
+  <p class="lede">{{.T.notes_page_lede}}</p>
+</section>
+{{with .Data}}
+{{if $.Editor}}
+<div class="card">
+  <form method="post" action="/notes">{{$.CSRF}}
+    <div class="field{{if .Error}} bad{{end}}">
+      <label for="body">{{$.T.note_new}}</label>
+      <textarea id="body" name="body" rows="3" maxlength="{{.Max}}" required>{{.Body}}</textarea>
+      {{if .Error}}<p class="small">{{index $.T .Error}}</p>{{end}}
+    </div>
+    <button>{{$.T.note_add}}</button>
+  </form>
+</div>
+{{end}}
+<div class="cat"><h2>{{$.T.notes_title}} · {{.Total}}</h2><div class="rule"></div></div>
+<div class="card">
+  {{if .Notes}}
+  <table>
+    <thead><tr><th>{{$.T.col_note}}</th><th>{{$.T.col_by}}</th><th>{{$.T.col_when}}</th>{{if $.Editor}}<th></th>{{end}}</tr></thead>
+    <tbody>{{range .Notes}}
+      <tr><td class="note">{{.Body}}</td><td class="mono small">{{.CreatedBy}}</td><td class="small">{{when .CreatedAt $.TZ $.Lang}}</td>
+      {{if $.Editor}}<td><form method="post" action="/notes/{{.ID}}/delete" class="inline">{{$.CSRF}}<button class="secondary">{{$.T.note_delete}}</button></form></td>{{end}}</tr>
+    {{end}}</tbody>
+  </table>
+  {{else}}<p>{{$.T.notes_empty}}</p>{{end}}
+</div>
+{{end}}
+{{template "foot" .}}

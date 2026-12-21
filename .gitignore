@@ -1,0 +1,7 @@
+.env
+fareja.env
+fareja.yaml
+/config/
+/data/
+/fareja
+.claude/worktrees/

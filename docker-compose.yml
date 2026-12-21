@@ -1,0 +1,83 @@
+# fareja with everything it needs on one host: PostgreSQL, the panel and the worker (the same
+# image). Step by step: README > Install.
+#
+#   cp .env.example .env                  # compose's: database password, image, host port
+#   cp fareja.env.example fareja.env        # the panel's secrets
+#   mkdir -p config && cp config.example.yaml config/fareja.yaml   # every setting
+#   docker compose up -d
+#
+# Put the panel behind your HTTPS reverse proxy (127.0.0.1:${FAREJA_PORT:-8080}); the worker
+# has no port. PostgreSQL creates fareja's role and database on first boot (an empty ./data/postgres).
+x-hardening: &hardening
+  read_only: true
+  tmpfs: ["/tmp:size=16m"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  fareja:
+    <<: *hardening
+    image: ${FAREJA_IMAGE:-registry.gutocarvalho.net/images/fareja:latest}
+    # build: .              # to build from this checkout instead of pulling the image
+    container_name: fareja
+    env_file: fareja.env
+    environment:
+      FAREJA_DB: postgres://fareja:${FAREJA_DB_PASSWORD:?set FAREJA_DB_PASSWORD in .env}@postgres:5432/fareja?sslmode=disable
+      FAREJA_DATA_DIR: /data             # local accounts, API tokens, revoked sessions
+      # the directory, not the file: the app reads the file again when it changes, and a
+      # mounted file keeps its old content after an atomic `mv`
+      FAREJA_CONFIG: /etc/fareja/fareja.yaml
+    volumes:
+      - ./data/fareja:/data
+      - ./config:/etc/fareja:ro
+    mem_limit: 128m
+    ports:
+      - "127.0.0.1:${FAREJA_PORT:-8080}:8080"
+    depends_on:
+      fareja-data: {condition: service_completed_successfully}
+      postgres: {condition: service_healthy}
+
+  fareja-worker:
+    <<: *hardening
+    image: ${FAREJA_IMAGE:-registry.gutocarvalho.net/images/fareja:latest}
+    container_name: fareja-worker
+    command: ["worker"]
+    stop_grace_period: 2m  # let a running job finish
+    healthcheck:
+      disable: true  # no server here (unless headless, report.go); the runs page shows its pulse
+    environment:
+      FAREJA_DB: postgres://fareja:${FAREJA_DB_PASSWORD}@postgres:5432/fareja?sslmode=disable
+      FAREJA_CONFIG: /etc/fareja/fareja.yaml
+      # only when the config file sets vigia_central (report.go):
+      # VIGIA_CENTRAL_TOKEN: ${VIGIA_CENTRAL_TOKEN:?set it in .env}
+    volumes:
+      - ./config:/etc/fareja:ro
+    mem_limit: 128m
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  # gives ./data/fareja to the user the image runs as (nonroot, 65532), once per start
+  fareja-data:
+    image: busybox:1.37
+    command: ["chown", "65532:65532", "/data"]
+    volumes:
+      - ./data/fareja:/data
+    restart: "no"
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: fareja
+      POSTGRES_DB: fareja
+      POSTGRES_PASSWORD: ${FAREJA_DB_PASSWORD}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fareja -d fareja"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
