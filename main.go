@@ -159,19 +159,11 @@ func serve() error {
 	if rl != nil {
 		go rl.Run(ctx, configEvery, s.apply, func(err error) { log.Printf("config: refused, the last good one stays: %v", err) })
 	}
-	go func() {
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := srv.Shutdown(shutdown); err != nil {
-			log.Printf("shutdown: %v", err)
-		}
-	}()
 	if err := m.Start(ctx, cfg.Metrics.Listen); err != nil {
 		return err
 	}
 	log.Printf("%s %s listening on %s", appName, version, e.listen)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := s.probes.Serve(ctx, srv); err != nil {
 		return err
 	}
 	return nil

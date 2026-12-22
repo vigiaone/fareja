@@ -135,6 +135,7 @@ next round); a file that doesn't parse is refused and the last good one stays in
 docker compose up -d
 docker compose logs fareja            # "fareja X listening on :8080"
 curl -s http://127.0.0.1:8080/healthz
+curl -s http://127.0.0.1:8080/readyz     # "not ready" while the database is down
 docker compose exec fareja /fareja user add ana admin   # prints a password; admins set up TOTP
 ```
 

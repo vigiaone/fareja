@@ -17,10 +17,12 @@ import (
 	"gitlab.gutocarvalho.net/open/base/goweb/apidocs"
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/probe"
 	"gitlab.gutocarvalho.net/open/vigia/fareja/internal/relnotes"
 )
 
 type server struct {
+	probes *probe.Probes // /livez, /readyz and the stop
 	env    envConfig
 	cfg    fileConfig                    // the file as the server started (restart-only settings)
 	live   atomic.Pointer[live]          // what the file may change while running
@@ -41,6 +43,8 @@ func apiTokens(dataDir string, c fileConfig) *auth.Tokens {
 // newServer builds the server and its sign-in (goweb auth). ac comes from authConfig.
 func newServer(e envConfig, c fileConfig, ac auth.Config, st *store, tmpl *template.Template) (*server, error) {
 	s := &server{env: e, cfg: c, tmpl: tmpl, st: st, tokens: apiTokens(e.dataDir, c), now: time.Now}
+	s.probes = probe.New()
+	s.probes.Check("database", st.db.PingContext)
 	s.apply(c)
 	ac.Title, ac.Family, ac.Version = appName, c.Family, version
 	ac.Lang = s.language
@@ -78,10 +82,8 @@ func (s *server) settings() live { return *s.live.Load() }
 
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		fmt.Fprintln(w, "ok")
-	})
+	s.probes.Register(mux)                      // /livez and /readyz
+	mux.Handle("GET /healthz", s.probes.Live()) // docker's healthcheck and Uptime Kuma
 	mux.HandleFunc("GET /robots.txt", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprint(w, "User-agent: *\nDisallow: /\n")

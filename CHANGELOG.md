@@ -3,6 +3,15 @@
 All notable changes to fareja. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/fareja:<version>-<build>`.
 
+## 0.7.0 — 2026-12-22
+
+### Added
+- `/livez` and `/readyz`, for Kubernetes: the first says the process answers, the second that it
+  can take requests (its database answers and it is not stopping). `/healthz` stays as it was.
+
+### Fixed
+- Stopping or updating the app no longer cuts the requests it was still answering.
+
 ## 0.6.2 — 2026-12-22
 
 - The numbers in the summary are underlined only under the mouse; they are still links.
