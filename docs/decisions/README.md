@@ -18,5 +18,6 @@ template's 0004, here [0006](0006-names-and-files.md) (one name per app, the fil
 they are the app's decisions too.
 
 fareja's own: [0003](0003-read-forges-through-the-api.md) (read the forges through the API),
-[0004](0004-findings-and-exceptions.md) (findings and exceptions) and
-[0007](0007-report-counts-only.md) (what is reported to vigia: counts only).
+[0004](0004-findings-and-exceptions.md) (findings and exceptions),
+[0007](0007-report-counts-only.md) (what is reported to vigia: counts only) and
+[0008](0008-several-replicas.md) (several replicas of the panel).

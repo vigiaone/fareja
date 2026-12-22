@@ -3,6 +3,13 @@
 All notable changes to fareja. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/fareja:<version>-<build>`.
 
+## 0.8.0 — 2026-12-22
+
+### Added
+- The panel can run more than one replica: with `FAREJA_AUTH_DB` the accounts, API tokens, ended
+  sessions and failed sign-ins are in a database instead of files in `/data`. What the files hold
+  is taken in at the first start. Without the variable nothing changes.
+
 ## 0.7.0 — 2026-12-22
 
 ### Added

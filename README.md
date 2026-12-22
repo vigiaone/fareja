@@ -141,6 +141,25 @@ docker compose exec fareja /fareja user add ana admin   # prints a password; adm
 
 Point your reverse proxy at `127.0.0.1:8080`, open `base_url` and sign in.
 
+### Several replicas
+
+The panel can run more than once when nothing it needs is in `/data`. Give it a PostgreSQL role
+of its own, so the worker cannot touch the accounts, and set `FAREJA_AUTH_DB` in the panel's
+environment only:
+
+```sql
+CREATE ROLE fareja_auth LOGIN PASSWORD '...';
+GRANT CONNECT ON DATABASE fareja TO fareja_auth;
+\c fareja
+CREATE SCHEMA auth AUTHORIZATION fareja_auth;
+ALTER ROLE fareja_auth SET search_path = auth;
+```
+
+`FAREJA_AUTH_DB=postgres://fareja_auth:...@postgres:5432/fareja?sslmode=disable`. At the first start,
+with `/data` still mounted, fareja takes in the accounts, tokens and ended sessions it finds there;
+from then on it uses only the database. The files stay as they were: going back to them brings
+back an account disabled or a token revoked since. The worker stays at one.
+
 ### Upgrading
 
 In production pin the immutable `X.Y.Z-BUILD` tag in `.env` (`FAREJA_IMAGE`); to upgrade, change
@@ -195,7 +214,8 @@ database) and the look from [open/base/ui](https://gitlab.gutocarvalho.net/open/
 repositories and accounts seen, the runner's use, the exceptions, the worker's schedule and queue,
 and the last good copy of the config file. Nothing from a forge is written to disk. The data directory (`/data`) holds the local
 accounts (`users.json`), the API tokens (`tokens.json`, hashed) and the sessions ended by
-sign-out (`sessions.json`). Why the config is one file: [decision 0002](docs/decisions/0002-yaml-first-config.md).
+sign-out (`sessions.json`). With `FAREJA_AUTH_DB` they are in the
+database instead. Why the config is one file: [decision 0002](docs/decisions/0002-yaml-first-config.md).
 
 **Reporting to vigia** (optional, off by default): with `vigia_central` in the config file the
 worker sends after each forge's round a summary of it (counts only, never a repository, an

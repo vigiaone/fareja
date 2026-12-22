@@ -72,7 +72,7 @@ Each rule: what, the goweb decision behind it, the best example among our apps.
 2. **Settings come only from the file; the environment holds only secrets and bootstrap**
    (goweb 0011, here 0002 and 0005; monitora, rastreia). Every setting in `fareja.yaml`, decoded
    strictly, with no environment fallback. The environment holds `FAREJA_LISTEN`,
-   `FAREJA_DATA_DIR`, `FAREJA_DB`, `FAREJA_CONFIG` (`bootstrapEnv`), `FAREJA_SECRET`,
+   `FAREJA_DATA_DIR`, `FAREJA_DB`, `FAREJA_AUTH_DB`, `FAREJA_CONFIG` (`bootstrapEnv`), `FAREJA_SECRET`,
    `FAREJA_AUTH_KEY` and the variables `*_env` keys name (the forges' tokens, the sign-in's
    client id and secret), nothing else. A variable that held a setting (goweb's
    `FAREJA_BASE_URL`, `FAREJA_TOTP_LEVEL`...) is listed in `retiredEnv` with its key and refuses
@@ -94,8 +94,11 @@ Each rule: what, the goweb decision behind it, the best example among our apps.
    code here.
 5. **Accounts end with their tokens** (goweb 0015; rastreia). `Local.Tokens` is set for
    `/admin/users`, and `fareja user` runs `Local.CLI()` built from the same config as the server
-   (`TestUserCLI`, with a provider id that isn't `local`). Revoked sessions persist in the data
-   directory.
+   (`TestUserCLI`, with a provider id that isn't `local`). Accounts,
+   tokens and ended sessions are files in the data directory or, with `FAREJA_AUTH_DB`, tables only
+   the panel's role reaches (goweb 0021, go-app-template 0005): the server and the commands both go through
+   `signInDB`, the worker refuses the variable. Nothing two replicas would disagree on stays in
+   memory (`TestReplicas`).
 6. **The API follows goweb's standard** (goweb 0008, 0009,
    [api-standard.md](https://gitlab.gutocarvalho.net/open/base/goweb/-/blob/main/docs/api-standard.md);
    rastreia, registra). `/api/v1` on `api.Router`; reads with `RequireToken`, writes only with
