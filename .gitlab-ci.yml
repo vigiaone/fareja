@@ -14,7 +14,7 @@ stages: [security, test, build]
 
 test:
   stage: test
-  image: golang:1.26-alpine
+  image: golang:1.27-alpine
   # the tests run on SQLite and again on PostgreSQL (goweb decision 0010): never skip one in CI
   services:
     - name: postgres:17-alpine
