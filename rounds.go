@@ -244,6 +244,12 @@ func (s *store) saveRound(ctx context.Context, forgeName, by string, started, fi
 			if _, err := tx.ExecContext(ctx, q(`UPDATE findings SET last_seen = ?, gone_at = NULL, detail = ? WHERE id = ?`), now, f.Detail, k.id); err != nil {
 				return r, err
 			}
+			if k.gone {
+				// back after it was gone: a new occurrence, so an old "it is fine" no longer covers it
+				if _, err := tx.ExecContext(ctx, q(`UPDATE findings SET ignored_at = NULL, ignored_by = '' WHERE id = ?`), k.id); err != nil {
+					return r, err
+				}
+			}
 			continue
 		}
 		before, existed := repos[f.Repo]

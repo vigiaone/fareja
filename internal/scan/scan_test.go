@@ -191,8 +191,8 @@ func TestCleanAndKey(t *testing.T) {
 
 // TestKeyBeforeCut: a long detail that only differs after MaxText gets its own key.
 //
-// TestKeyIsTheIdent checks the other side: the same attachment, renamed or resized, or a
-// repository heavy on the runner another day, stays the same finding.
+// TestKeyIsTheIdent checks the other side: the same attachment resized, or a repository heavy
+// on the runner another day, stays the same finding; renamed, it is a new one.
 func TestKeyBeforeCut(t *testing.T) {
 	long := strings.Repeat("a", MaxText+10)
 	f := &memForge{kind: "gitlab", repos: []forge.Repo{{Path: "x/y"}},
@@ -258,8 +258,11 @@ func TestKeyIsTheIdent(t *testing.T) {
 		}
 		return out
 	}
-	a, b := round("a.exe", 1024, 90), round("b.exe", 4096, 300)
+	a, b, c := round("a.exe", 1024, 90), round("a.exe", 4096, 300), round("b.exe", 4096, 300)
 	if a[Upload] == "" || a[Upload] != b[Upload] || a[Heavy] == "" || a[Heavy] != b[Heavy] {
 		t.Errorf("keys moved: %v %v", a, b)
+	}
+	if c[Upload] == b[Upload] {
+		t.Error("a renamed attachment kept its key (an ignore would carry over to the new name)")
 	}
 }

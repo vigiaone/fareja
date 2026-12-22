@@ -133,10 +133,11 @@ func Round(ctx context.Context, f forge.Forge, o Options) (*Result, error) {
 		return nil, fmt.Errorf("%s repositories: %w", f.Kind(), err)
 	}
 	res.Repos, res.All = len(repos), repos
-	// add records a finding. ident is what makes it the same thing next round: the forge's id of
-	// an attachment or a package, "" for what a repository has at most one of (a site, heavy use
-	// of the runner), or the full detail of a content hit. The detail is what is shown, and may
-	// change (a size, the minutes) without making a new finding. The key is taken from the full
+	// add records a finding. ident is what makes it the same thing next round: the forge's id and
+	// name of an attachment or a package (renamed, it is a new finding: what was ignored was the
+	// old name), "" for what a repository has at most one of (a site, heavy use of the runner),
+	// or the full detail of a content hit. The detail is what is shown; only a size or the
+	// minutes may change in it without making a new finding. The key is taken from the full
 	// ident: two findings that only differ after the cut must not share a key.
 	add := func(kind, repo, ident, detail string) {
 		res.Findings = append(res.Findings, Finding{Key: Key(f.Kind(), kind, repo, ident),
@@ -161,7 +162,7 @@ func Round(ctx context.Context, f forge.Forge, o Options) (*Result, error) {
 			done |= SrcUploads
 			for _, u := range ups {
 				if risky(u.Name) {
-					add(Upload, r.Path, "id:"+u.ID, fmt.Sprintf("%s (%d KB)", u.Name, u.Size/1024))
+					add(Upload, r.Path, "id:"+u.ID+"\x00"+u.Name, fmt.Sprintf("%s (%d KB)", u.Name, u.Size/1024))
 				}
 			}
 		}
@@ -170,7 +171,8 @@ func Round(ctx context.Context, f forge.Forge, o Options) (*Result, error) {
 		} else {
 			done |= SrcPackages
 			for _, p := range ps {
-				add(Pkg, r.Path, "id:"+p.ID, strings.TrimSpace(fmt.Sprintf("%s: %s %s", p.Type, p.Name, p.Version)))
+				pkg := strings.TrimSpace(fmt.Sprintf("%s: %s %s", p.Type, p.Name, p.Version))
+				add(Pkg, r.Path, "id:"+p.ID+"\x00"+pkg, pkg)
 			}
 		}
 		if ours {

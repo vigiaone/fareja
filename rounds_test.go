@@ -353,3 +353,36 @@ func TestDetailFollowsTheForge(t *testing.T) {
 		t.Fatalf("findings: %d %+v", total, fs)
 	}
 }
+
+// TestIgnoreEndsWhenItComesBack: a finding ignored, then gone, then found again is open again.
+func TestIgnoreEndsWhenItComesBack(t *testing.T) {
+	st, err := openStore(testDB(t, t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	at := time.Date(2026, 12, 21, 3, 0, 0, 0, time.UTC)
+	h := hit(rules.Pat, "a/x", "m.sh: xmrig")
+	checked := map[string]scan.Source{"a/x": allSources}
+	save := func(i int, fs ...scan.Finding) {
+		day := at.Add(time.Duration(i) * 24 * time.Hour)
+		if _, err := st.saveRound(ctx, "lab", "schedule", day, day, result(checked, fs...)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(0, h)
+	fs, _, _ := st.findings(ctx, findingFilter{State: "all"}, 10, 0)
+	if err := st.setIgnored(ctx, fs[0].ID, true, "local:gutocarvalho", at); err != nil {
+		t.Fatal(err)
+	}
+	save(1, h) // still there: stays ignored
+	if f, _ := st.finding(ctx, fs[0].ID); f.State() != stateIgnored {
+		t.Fatalf("still there: %+v", f)
+	}
+	save(2)    // gone
+	save(3, h) // back
+	if f, _ := st.finding(ctx, fs[0].ID); f.State() != stateOpen || f.IgnoredBy != "" {
+		t.Fatalf("back: %+v", f)
+	}
+}
