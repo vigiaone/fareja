@@ -3,7 +3,7 @@
 All notable changes to fareja. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/fareja:<version>-<build>`.
 
-## Unreleased
+## 0.3.0 — 2026-12-21
 
 - Settings come only from `fareja.yaml`. A variable that holds a setting (for example
   `FAREJA_BASE_URL` or `FAREJA_TOTP_LEVEL`) now stops the start with a message naming the
