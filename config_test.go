@@ -43,7 +43,7 @@ func TestConfigFile(t *testing.T) {
 		"forges: [{name: a, kind: gitlab, url: https://x.test, token_env: FAREJA_T, max: 3}]\n": "max", // unknown key at depth
 		"timezone: Mars/Base\n":     "timezone",      // a real zone
 		"lang: en\n---\nlang: pt\n": "more than one", // one document
-		"forges: [{name: a, kind: gitlab, url: https://x.test, token_env: FAREJA_T, heavy_minutes: hunter2}]\n": "unmarshal", // a wrong type, without echoing the value
+		"forges: [{name: a, kind: gitlab, url: https://x.test, token_env: FAREJA_T, heavy_minutes: hunter2}]\n": "into ", // a wrong type, without echoing the value
 	} {
 		_, err := parseConfig([]byte(body))
 		if err == nil || !strings.Contains(err.Error(), want) {
