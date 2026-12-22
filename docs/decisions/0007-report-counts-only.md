@@ -22,7 +22,7 @@ platform (goweb's `report.FarejaForge`), so changing it later means a release on
   for approval, repositories new in seven days. The same numbers as the summary page.
 - **Never** a repository, an account, an exception, a finding's detail or an error's text. The
   platform links to fareja's own panel for those, behind its sign-in
-  (`vigia-one install url <id> <panel>`). `TestReportForge` checks that names and texts from
+  (`centraliza install url <id> <panel>`). `TestReportForge` checks that names and texts from
   the fake forge do not appear in what is queued.
 
 ## Consequences
