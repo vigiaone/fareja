@@ -12,7 +12,8 @@ them only through their APIs (decision 0003), keeps what it finds with its histo
 ```sh
 gofmt -l .                  # must print nothing
 go vet ./...
-go test -p 1 ./...          # SQLite (no -race: CI builds with CGO_ENABLED=0)
+go test -p 1 ./...          # SQLite
+CGO_ENABLED=1 go test -p 1 -race -shuffle=on ./...   # what CI's go:race runs (ci-templates go-test.yml); blocking
 # the same on PostgreSQL (CI runs both); locally, a throwaway server:
 #   docker run -d --name pg -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55432:5432 postgres:17-alpine
 GOWEB_TEST_BACKEND=postgres GOWEB_TEST_POSTGRES='postgres://postgres@127.0.0.1:55432/postgres?sslmode=disable' go test -p 1 ./...
@@ -57,7 +58,7 @@ go run . worker                              # the jobs
 | `assets/` | `style.css` and `fonts/` (copies from open/base/ui, never edited here), `app.css` (ours) |
 | `*_test.go` | `testdb_test.go` (the test database and the signed-in fixture), one test file per area |
 | `config.example.yaml`, `.env.example` (compose's), `panel.env.example`, `worker.env.example`, `docker-compose.yml`, `Dockerfile` | how it runs (README > Install); names from decision 0006; change them with the README |
-| `.gitlab-ci.yml` | shared security stage + tests on both databases + image build on `main` |
+| `.gitlab-ci.yml` | shared security stage, go:race and the manual go:mutation and go:fuzz (ci-templates `go-test.yml`), tests on both databases, image build on `main` |
 | `docs/decisions/` | decisions that are expensive to change (0002: YAML-first config, 0003: read the forges through the API, 0004: findings and exceptions, 0005: the environment holds only secrets and bootstrap, 0006: one name per app, the files and folders, 0007: what is reported to vigia, counts only) |
 
 ## Rules a change must keep
