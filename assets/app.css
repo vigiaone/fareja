@@ -13,6 +13,9 @@ form.inline{display:inline}
 .bad{color:var(--warn)}
 td.actions{white-space:nowrap}
 td.actions input{width:9em;font:inherit}
+/* the tiles' numbers are links: underlined only under the mouse */
+.tile .val a{text-decoration:none}
+.tile .val a:hover{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px}
 .tile .val a.danger{color:var(--danger)}
 /* a label that is a link: the pill says so, no underline */
 a.pill{text-decoration:none}

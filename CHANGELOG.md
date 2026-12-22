@@ -3,6 +3,10 @@
 All notable changes to fareja. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/fareja:<version>-<build>`.
 
+## 0.6.2 — 2026-12-22
+
+- The numbers in the summary are underlined only under the mouse; they are still links.
+
 ## 0.6.1 — 2026-12-22
 
 - The coloured labels in the summary (findings by kind) are no longer underlined; they are still
