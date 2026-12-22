@@ -1,6 +1,6 @@
 # 0002. YAML first: one file holds every setting; the environment only secrets and places
 
-- Status: Accepted
+- Status: Accepted; the environment part superseded by [0005](0005-env-only-secrets.md)
 - Date: 2026-12-20
 
 ## Context

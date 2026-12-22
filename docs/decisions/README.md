@@ -11,5 +11,7 @@ don't need one.
   set the old one's status to `Superseded by NNNN`.
 - Write it in the same commit as the change it explains, or before it.
 
-The template comes with [0001](0001-record-decisions.md) and
-[0002](0002-yaml-first-config.md) (YAML-first configuration): they are the app's decisions too.
+The template comes with [0001](0001-record-decisions.md),
+[0002](0002-yaml-first-config.md) (YAML-first configuration) and the template's 0003, here
+[0005](0005-env-only-secrets.md) (the environment holds only secrets and bootstrap): they are the
+app's decisions too.

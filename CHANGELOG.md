@@ -5,6 +5,10 @@ published as `registry.gutocarvalho.net/images/fareja:<version>-<build>`.
 
 ## Unreleased
 
+- Settings come only from `fareja.yaml`. A variable that holds a setting (for example
+  `FAREJA_BASE_URL` or `FAREJA_TOTP_LEVEL`) now stops the start with a message naming the
+  variable and the key to use instead; before, it was ignored without a word. A `*_env` key must
+  name a variable of its own.
 - Built on goweb 0.29.0.
 
 ## 0.2.5 — 2026-12-21

@@ -55,8 +55,70 @@ func TestConfigFile(t *testing.T) {
 	}
 }
 
+// TestRetiredEnvRefused: a variable that held a setting stops the start (the panel, the worker
+// and the CLI all begin with loadEnv), naming the variable and its file key, never the value.
+func TestRetiredEnvRefused(t *testing.T) {
+	for _, k := range bootstrapEnv {
+		t.Setenv(envPrefix+"_"+k, "")
+	}
+	for _, r := range retiredEnv {
+		t.Setenv(envPrefix+"_"+r.name, "")
+	}
+	if _, err := loadEnv(); err != nil {
+		t.Fatalf("no former setting set: %v", err)
+	}
+	for _, r := range retiredEnv {
+		t.Run(r.name, func(t *testing.T) {
+			t.Setenv(envPrefix+"_"+r.name, "hunter2-value")
+			_, err := loadEnv()
+			if err == nil {
+				t.Fatalf("%s_%s was accepted", envPrefix, r.name)
+			}
+			msg := err.Error()
+			if !strings.Contains(msg, envPrefix+"_"+r.name+" ") || !strings.Contains(msg, r.key) || strings.Contains(msg, "hunter2") {
+				t.Errorf("%v: want the variable and %q, without the value", err, r.key)
+			}
+		})
+	}
+	// the secrets and a variable a provider names stay allowed
+	t.Setenv(envPrefix+"_SECRET", strings.Repeat("s", 32))
+	t.Setenv(envPrefix+"_BOLHA_CLIENT_ID", "id")
+	t.Setenv(envPrefix+"_CLIENT_SECRET", "secret")
+	if _, err := loadEnv(); err != nil {
+		t.Fatalf("a secret was refused: %v", err)
+	}
+}
+
+// TestEnvKeys: a *_env key names a variable of its own: never one of the app's fixed ones
+// (bootstrap, secrets, former settings) and never the one another key names.
+func TestEnvKeys(t *testing.T) {
+	provider := func(id, idEnv, secretEnv string) string {
+		return "    - {id: " + id + ", type: mastodon, instance: https://m.example, client_id_env: " + idEnv + ", client_secret_env: " + secretEnv + "}\n"
+	}
+	head := "auth:\n  providers:\n"
+	ok := head + provider("a", "FAREJA_A_CLIENT_ID", "FAREJA_A_CLIENT_SECRET") + provider("b", "B_ID", "B_SECRET")
+	if _, err := parseConfig([]byte(ok)); err != nil {
+		t.Fatalf("names of their own: %v", err)
+	}
+	for _, tc := range []struct{ body, want string }{
+		{head + provider("a", envPrefix+"_DB", "S"), "auth.providers[0].client_id_env: " + envPrefix + "_DB is"},
+		{head + provider("a", "I", envPrefix+"_SECRET"), "auth.providers[0].client_secret_env: " + envPrefix + "_SECRET is"},
+		{head + provider("a", envPrefix+"_AUTH_KEY", "S"), envPrefix + "_AUTH_KEY is"},
+		{head + provider("a", envPrefix+"_CONFIG", "S"), envPrefix + "_CONFIG is"},
+		{head + provider("a", envPrefix+"_BASE_URL", "S"), envPrefix + "_BASE_URL is"}, // a former setting
+		{head + provider("a", "SAME", "SAME"), "auth.providers[0].client_secret_env: names the same variable as auth.providers[0].client_id_env"},
+		{head + provider("a", "I", "S") + provider("b", "I", "T"), "auth.providers[1].client_id_env: names the same variable as auth.providers[0].client_id_env"},
+	} {
+		_, err := parseConfig([]byte(tc.body))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%q: %v, want %q", tc.body, err, tc.want)
+		}
+	}
+}
+
 // TestSettingsFromFileOnly: what the file holds is not read from the environment (only the
-// listen address, the data, the database, the file's path and the secrets are).
+// listen address, the data, the database, the file's path and the secrets are). loadEnv refuses
+// such variables at start; authEnv hides them as well, which this checks.
 func TestSettingsFromFileOnly(t *testing.T) {
 	setSecrets(t)
 	t.Setenv(envPrefix+"_BASE_URL", "https://from-env.example")

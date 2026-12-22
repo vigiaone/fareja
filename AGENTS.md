@@ -58,7 +58,7 @@ go run . worker                              # the jobs
 | `*_test.go` | `testdb_test.go` (the test database and the signed-in fixture), one test file per area |
 | `config.example.yaml`, `.env.example`, `fareja.env.example`, `docker-compose.yml`, `Dockerfile` | how it runs (README > Install); change them with the README |
 | `.gitlab-ci.yml` | shared security stage + tests on both databases + image build on `main` |
-| `docs/decisions/` | decisions that are expensive to change (0002: YAML-first config, 0003: read the forges through the API, 0004: findings and exceptions) |
+| `docs/decisions/` | decisions that are expensive to change (0002: YAML-first config, 0003: read the forges through the API, 0004: findings and exceptions, 0005: the environment holds only secrets and bootstrap) |
 
 ## Rules a change must keep
 
@@ -67,13 +67,20 @@ Each rule: what, the goweb decision behind it, the best example among our apps.
 1. **Shared code comes from goweb, never copied** (goweb 0002, 0006). Sign-in, API shape, tokens,
    jobs, config, database helpers: `go get gitlab.gutocarvalho.net/open/base/goweb@vX`. A fix
    goes to goweb first, then `go get` here. The look is the exception: copied from open/base/ui.
-2. **Config is YAML first** (goweb 0011, here 0002; monitora, rastreia). Every setting in
-   `fareja.yaml`, decoded strictly; a secret only as a `*_env` variable name, resolved where it is
-   used (`confkit.Env`), never in an error. The environment holds only listen, data dir, DB,
-   config path and secrets; goweb's other `FAREJA_*` are hidden (`authEnv`,
-   `TestSettingsFromFileOnly`). A changed file is reloaded; a broken one is refused and the
-   last good one stays, across restarts (`TestReload`). New keys: in `fileConfig`, checked in
-   `parseConfig`, in `config.example.yaml` (`TestConfigFile` parses it), live or in `restartOnly`.
+2. **Settings come only from the file; the environment holds only secrets and bootstrap**
+   (goweb 0011, here 0002 and 0005; monitora, rastreia). Every setting in `fareja.yaml`, decoded
+   strictly, with no environment fallback. The environment holds `FAREJA_LISTEN`,
+   `FAREJA_DATA_DIR`, `FAREJA_DB`, `FAREJA_CONFIG` (`bootstrapEnv`), `FAREJA_SECRET`,
+   `FAREJA_AUTH_KEY` and the variables `*_env` keys name (the forges' tokens, the sign-in's
+   client id and secret), nothing else. A variable that held a setting (goweb's
+   `FAREJA_BASE_URL`, `FAREJA_TOTP_LEVEL`...) is listed in `retiredEnv` with its key and refuses
+   start, naming both, never the value (`TestRetiredEnvRefused`). A secret only as a `*_env`
+   variable name, resolved where it is used (`confkit.Env`), never in an error; the key may
+   rename a secret's variable but is refused when it names one of the app's fixed variables or
+   one another key names (`checkEnvKeys`, `TestEnvKeys`). A changed file is reloaded; a broken
+   one is refused and the last good one stays, across restarts (`TestReload`). New keys: in
+   `fileConfig`, checked in `parseConfig`, in `config.example.yaml` (`TestConfigFile` parses
+   it), live or in `restartOnly`; never a new variable.
 3. **Both databases** (goweb 0010; registra `store.go`). `FAREJA_DB` is a DSN or a file. SQL once
    with `?` (`dbkit.Rebind`), `RETURNING id` instead of `LastInsertId`, times as UTC text
    (`dbkit.TimeLayout`, `dbkit.ParseTime`). Migrations only append: a released step is never

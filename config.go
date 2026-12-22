@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -15,11 +16,11 @@ import (
 	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
 )
 
-// Configuration is YAML first (goweb decision 0011, this repo's docs/decisions/0002): the app's
-// settings, its sign-in providers and its optional parts live in one file, fareja.yaml, which the
-// pipeline deploys and the app reads again while it runs. Environment variables hold only what
-// the file can't: where to listen, where the data and the database are, where the file is, and
-// the secrets (named by the file's *_env fields, or the two fixed ones below).
+// Configuration is the file (goweb decision 0011, this repo's docs/decisions/0002 and 0005): the
+// app's settings, its sign-in providers and its optional parts live in one file, fareja.yaml,
+// which the pipeline deploys and the app reads again while it runs. The environment holds only
+// the secrets and what the process needs before it can read the file (bootstrapEnv). A variable
+// that used to hold a setting refuses the start (retiredEnv): the file is the only place.
 
 const (
 	appName   = "fareja" // cookies, token prefix, the API document's app name
@@ -53,7 +54,54 @@ func getenv(key, fallback string) string {
 	return fallback
 }
 
+// bootstrapEnv are the variables read before the file: everything else in the environment is a
+// secret (secretEnv, or a variable the file names in a *_env key).
+var bootstrapEnv = []string{"LISTEN", "DATA_DIR", "DB", "CONFIG"}
+
+// secretEnv are the fixed secrets: SECRET signs the sign-in cookies, AUTH_KEY seals TOTP secrets.
+var secretEnv = []string{"SECRET", "AUTH_KEY"}
+
+// retiredEnv are the variables that held a setting (goapp 0.x, and the ones goweb's auth.FromEnv
+// reads), each with the file key that holds it now. One set in the environment stops the start
+// with both names, never the value (TestRetiredEnvRefused). The secrets a provider needs are not
+// here: they are named by the provider's client_id_env and client_secret_env.
+var retiredEnv = []struct{ name, key string }{
+	{"LANG", "lang"},
+	{"FAMILY", "family"},
+	{"BASE_URL", "base_url"},
+	{"TRUSTED_PROXIES", "trusted_proxies"},
+	{"AUTH", "auth.providers"},
+	{"AUTH_CONFIG", "auth"},
+	{"SESSION_TTL", "auth.session_ttl"},
+	{"GLOBAL_ADMINS", "auth.global_admins"},
+	{"ROLES", "auth.providers[].roles"},
+	{"INSTANCE", "auth.providers[].instance"},
+	{"OIDC_ISSUER", "auth.providers[].issuer"},
+	{"OIDC_SCOPES", "auth.providers[].scopes"},
+	{"OIDC_ROLES_CLAIM", "auth.providers[].roles_claim"},
+	{"OIDC_ORG_ROLES_CLAIM", "auth.providers[].org_roles_claim"},
+	{"OIDC_ROLES_ORG", "auth.providers[].roles_org"},
+	{"OIDC_END_SESSION", "auth.providers[].end_session"},
+	{"OIDC_PROMPT", "auth.providers[].prompt"},
+	{"TOTP_LEVEL", "auth.providers[].totp_level"},
+	{"USERS_FILE", "auth.providers[].users_file"},
+	{"SESSIONS_FILE", "no key: the revoked sessions live in " + envPrefix + "_DATA_DIR"},
+}
+
+// refuseRetiredEnv names the first former setting variable that is set, and its file key.
+func refuseRetiredEnv(getenv func(string) string) error {
+	for _, r := range retiredEnv {
+		if strings.TrimSpace(getenv(envPrefix+"_"+r.name)) != "" {
+			return fmt.Errorf("%s_%s is set, but settings come only from the config file: move it to %s in %s_CONFIG and remove the variable", envPrefix, r.name, r.key, envPrefix)
+		}
+	}
+	return nil
+}
+
 func loadEnv() (envConfig, error) {
+	if err := refuseRetiredEnv(os.Getenv); err != nil {
+		return envConfig{}, err
+	}
 	e := envConfig{listen: getenv("LISTEN", ":8080"), dataDir: getenv("DATA_DIR", "data"), config: getenv("CONFIG", "")}
 	e.db = getenv("DB", filepath.Join(e.dataDir, appName+".db"))
 	if _, _, err := net.SplitHostPort(e.listen); err != nil {
@@ -143,7 +191,71 @@ func parseConfig(b []byte) (fileConfig, error) {
 			return c, err
 		}
 	}
-	return c, nil
+	return c, checkEnvKeys(b)
+}
+
+// checkEnvKeys looks at every *_env key in the file, at any depth (auth providers'
+// client_id_env, vigia_central.token_env, an app's own): each names a variable of its own. Never
+// one of the app's fixed variables (a key would send FAREJA_DB or FAREJA_SECRET where its own
+// secret goes), and never the same as another key (two secrets in one variable). The error names
+// the keys, and the variable only when it is one of the app's own names, never a value.
+func checkEnvKeys(b []byte) error {
+	var doc any
+	if err := confkit.Decode(b, &doc); err != nil {
+		return err // parseConfig decoded it already; not reached
+	}
+	reserved := map[string]bool{}
+	for _, group := range [][]string{bootstrapEnv, secretEnv} {
+		for _, n := range group {
+			reserved[envPrefix+"_"+n] = true
+		}
+	}
+	for _, r := range retiredEnv {
+		reserved[envPrefix+"_"+r.name] = true
+	}
+	seen := map[string]string{} // variable → the key that named it first
+	var walk func(path string, v any) error
+	walk = func(path string, v any) error {
+		switch v := v.(type) {
+		case map[string]any:
+			keys := make([]string, 0, len(v))
+			for k := range v {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys) // the same error every time
+			for _, k := range keys {
+				p := k
+				if path != "" {
+					p = path + "." + k
+				}
+				name, isString := v[k].(string)
+				if !strings.HasSuffix(k, "_env") || !isString {
+					if err := walk(p, v[k]); err != nil {
+						return err
+					}
+					continue
+				}
+				name = strings.TrimSpace(name)
+				switch {
+				case name == "":
+				case reserved[name]:
+					return fmt.Errorf("%s: %s is %s's own variable for something else; name a variable of its own", p, name, appName)
+				case seen[name] != "":
+					return fmt.Errorf("%s: names the same variable as %s; each secret needs its own variable", p, seen[name])
+				default:
+					seen[name] = p
+				}
+			}
+		case []any:
+			for i, e := range v {
+				if err := walk(fmt.Sprintf("%s[%d]", path, i), e); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	return walk("", doc)
 }
 
 // openConfig reads the file, with its last good copy in the database (lg): a restart on a
@@ -186,12 +298,12 @@ func restartOnly(now, next fileConfig) []string {
 
 // authEnv is the environment as goweb's auth.FromEnv sees it: the settings come from the file
 // (base_url, trusted_proxies, the auth section in authFile), the secrets from the environment.
-// The variables goweb would read as settings are hidden, so the file is the only source.
+// The variables goweb would read as settings refuse the start (loadEnv); they are hidden here
+// too, so nothing but the file reaches the sign-in.
 func authEnv(c fileConfig, authFile string) func(string) string {
 	setting := map[string]bool{}
-	for _, k := range []string{"AUTH", "AUTH_CONFIG", "BASE_URL", "TRUSTED_PROXIES", "ROLES", "INSTANCE", "OIDC_ISSUER", "OIDC_SCOPES", "OIDC_ROLES_CLAIM", "OIDC_ORG_ROLES_CLAIM", "OIDC_END_SESSION",
-		"OIDC_PROMPT", "GLOBAL_ADMINS", "USERS_FILE", "TOTP_LEVEL", "SESSION_TTL", "SESSIONS_FILE"} {
-		setting[envPrefix+"_"+k] = true
+	for _, r := range retiredEnv {
+		setting[envPrefix+"_"+r.name] = true
 	}
 	return func(k string) string {
 		switch k {
