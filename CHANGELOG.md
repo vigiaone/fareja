@@ -3,6 +3,16 @@
 All notable changes to fareja. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/fareja:<version>-<build>`.
 
+## Unreleased
+
+- The compose install follows the family's names: the panel's secrets in `panel.env`, the
+  worker's (the forges' tokens) in `worker.env`, the settings folder mounted at `/config`.
+
+### Upgrading
+
+- With docker compose: rename `fareja.env` to `panel.env`, move `FAREJA_GITLAB_TOKEN` and
+  `FAREJA_FORGEJO_TOKEN` from `.env` to a new `worker.env`, then `docker compose up -d`.
+
 ## 0.3.0 — 2026-12-21
 
 - Settings come only from `fareja.yaml`. A variable that holds a setting (for example

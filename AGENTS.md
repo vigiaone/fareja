@@ -56,7 +56,7 @@ go run . worker                              # the jobs
 | `templates/` | `base.html` (head/foot), one file per page, `error.html`; the API page is goweb's |
 | `assets/` | `style.css` and `fonts/` (copies from open/base/ui, never edited here), `app.css` (ours) |
 | `*_test.go` | `testdb_test.go` (the test database and the signed-in fixture), one test file per area |
-| `config.example.yaml`, `.env.example`, `fareja.env.example`, `docker-compose.yml`, `Dockerfile` | how it runs (README > Install); change them with the README |
+| `config.example.yaml`, `.env.example`, `panel.env.example`, `worker.env.example`, `docker-compose.yml`, `Dockerfile` | how it runs (README > Install); change them with the README |
 | `.gitlab-ci.yml` | shared security stage + tests on both databases + image build on `main` |
 | `docs/decisions/` | decisions that are expensive to change (0002: YAML-first config, 0003: read the forges through the API, 0004: findings and exceptions, 0005: the environment holds only secrets and bootstrap) |
 

@@ -100,13 +100,14 @@ fareja's own repository needs one: its code holds the patterns it looks for.
 ```sh
 git clone https://gitlab.gutocarvalho.net/open/vigia/fareja.git fareja && cd fareja
 cp .env.example .env                 # the database password, image and port (compose reads it)
-cp fareja.env.example fareja.env       # the panel's two secrets
+cp panel.env.example panel.env         # the panel's two secrets
+cp worker.env.example worker.env       # the worker's: the forges' tokens
 mkdir -p config && cp config.example.yaml config/fareja.yaml
 ```
 
-Fill `.env` (`openssl rand -hex 24`), `fareja.env` (two different `openssl rand -hex 32`) and,
-in `.env` too, the forges' tokens (`FAREJA_GITLAB_TOKEN`, `FAREJA_FORGEJO_TOKEN`): compose hands
-them to the worker only.
+Fill `.env` (`openssl rand -hex 24`), `panel.env` (two different `openssl rand -hex 32`) and
+`worker.env` with the forges' tokens (`FAREJA_GITLAB_TOKEN`, `FAREJA_FORGEJO_TOKEN`): only the
+worker holds them.
 
 **The tokens.** One per forge, of an administrator account, read only:
 

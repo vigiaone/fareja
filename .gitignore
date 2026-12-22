@@ -1,4 +1,6 @@
 .env
+panel.env
+worker.env
 fareja.env
 fareja.yaml
 /config/

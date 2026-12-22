@@ -2,7 +2,8 @@
 # image). Step by step: README > Install.
 #
 #   cp .env.example .env                  # compose's: database password, image, host port
-#   cp fareja.env.example fareja.env        # the panel's secrets
+#   cp panel.env.example panel.env          # the panel's secrets
+#   cp worker.env.example worker.env        # the worker's: the forges' tokens
 #   mkdir -p config && cp config.example.yaml config/fareja.yaml   # every setting
 #   docker compose up -d
 #
@@ -21,16 +22,16 @@ services:
     image: ${FAREJA_IMAGE:-registry.gutocarvalho.net/images/fareja:latest}
     # build: .              # to build from this checkout instead of pulling the image
     container_name: fareja
-    env_file: fareja.env
+    env_file: panel.env
     environment:
       FAREJA_DB: postgres://fareja:${FAREJA_DB_PASSWORD:?set FAREJA_DB_PASSWORD in .env}@postgres:5432/fareja?sslmode=disable
       FAREJA_DATA_DIR: /data             # local accounts, API tokens, revoked sessions
       # the directory, not the file: the app reads the file again when it changes, and a
       # mounted file keeps its old content after an atomic `mv`
-      FAREJA_CONFIG: /etc/fareja/fareja.yaml
+      FAREJA_CONFIG: /config/fareja.yaml
     volumes:
       - ./data/fareja:/data
-      - ./config:/etc/fareja:ro
+      - ./config:/config:ro
     mem_limit: 128m
     ports:
       - "127.0.0.1:${FAREJA_PORT:-8080}:8080"
@@ -46,17 +47,12 @@ services:
     stop_grace_period: 2m  # a round stops, stores what it found and queues itself again
     healthcheck:
       disable: true  # no server here (unless headless, report.go); the rounds page shows its pulse
+    env_file: worker.env   # its own secrets (the forges' tokens), never a share of the panel's
     environment:
       FAREJA_DB: postgres://fareja:${FAREJA_DB_PASSWORD}@postgres:5432/fareja?sslmode=disable
-      FAREJA_CONFIG: /etc/fareja/fareja.yaml
-      # the forges' read-only tokens, as the file's forges[].token_env names them; only the
-      # worker holds them, never the panel
-      FAREJA_GITLAB_TOKEN: ${FAREJA_GITLAB_TOKEN:-}
-      FAREJA_FORGEJO_TOKEN: ${FAREJA_FORGEJO_TOKEN:-}
-      # only when the config file sets vigia_central (report.go):
-      # VIGIA_CENTRAL_TOKEN: ${VIGIA_CENTRAL_TOKEN:?set it in .env}
+      FAREJA_CONFIG: /config/fareja.yaml
     volumes:
-      - ./config:/etc/fareja:ro
+      - ./config:/config:ro
     mem_limit: 256m  # archives are read as a stream; one file at a time is held, at most 2 MiB
     depends_on:
       postgres: {condition: service_healthy}
