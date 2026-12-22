@@ -26,7 +26,7 @@ Changing this later means rewriting every stored finding, hence this record.
 
   The detail is what is shown; a finding found again takes the newest one (the minutes, a size).
 - **Ignored ends when a finding comes back.** Ignored and still there, it stays ignored; gone and
-  then found again, it is a new occurrence and opens again. A person looks at it once more
+  then found again, it is a new occurrence: it opens again and is news (no longer baseline). A person looks at it once more
   (a repository heavy on the runner again a month later is not covered by last month's look).
 - **States**: *open*; *ignored* (a person said it is fine: `ignored_at/by`, undone by reopen);
   *excepted* (open, but an exception covers it: worked out when read, nothing stored on the

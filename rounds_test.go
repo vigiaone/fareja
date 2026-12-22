@@ -124,7 +124,8 @@ func TestSaveRound(t *testing.T) {
 	}
 
 	// 3. stopped midway: a/three is not listed (the round never got there), the PAT on a/one
-	// is back. What it found stands, nothing is retired, Since does not move.
+	// is back (news now, though it was in the baseline). What it found stands, nothing is
+	// retired, Since does not move.
 	t2 := t1.Add(24 * time.Hour)
 	r3res := result(map[string]scan.Source{"a/one": allSources, "a/two": allSources}, hit(rules.Pat, "a/one", "m.sh: xmrig"))
 	r3res.Interrupted = true
@@ -132,7 +133,7 @@ func TestSaveRound(t *testing.T) {
 	if r3.State != roundInterrupted || r3.Gone != 0 || r3.New != 0 {
 		t.Fatalf("interrupted: %+v", r3)
 	}
-	eqMap(t, "after the interrupted round", states(t, st), map[string]string{"PAT a/one": "open+baseline",
+	eqMap(t, "after the interrupted round", states(t, st), map[string]string{"PAT a/one": "open",
 		"PAGES a/two": "open+baseline", "PE a/two": "open+baseline", "PAT a/three": "open", "REL a/three": "open"})
 	if rs, _ := st.roundStart(ctx, "forgejo"); !rs.Since.Equal(t1) {
 		t.Fatalf("an interrupted round moved Since: %v", rs.Since)
@@ -162,7 +163,7 @@ func TestSaveRound(t *testing.T) {
 	if err := st.setIgnored(ctx, pat, true, "local:ana", t3); err != nil {
 		t.Fatal(err)
 	}
-	eqMap(t, "at the end", states(t, st), map[string]string{"PAT a/one": "open+baseline",
+	eqMap(t, "at the end", states(t, st), map[string]string{"PAT a/one": "open",
 		"PAGES a/two": "gone+baseline", "PE a/two": "gone+baseline", "PAT a/three": "ignored", "REL a/three": "excepted"})
 	if err := st.setIgnored(ctx, 999999, true, "x", t3); err != errNotFound {
 		t.Errorf("ignore a missing finding: %v", err)
@@ -172,7 +173,7 @@ func TestSaveRound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := cs["forgejo"]; c == nil || c.Open != 1 || c.Serious != 1 || c.New != 0 || c.NewRepos != 1 {
+	if c := cs["forgejo"]; c == nil || c.Open != 1 || c.Serious != 1 || c.New != 1 || c.NewRepos != 1 {
 		t.Fatalf("counts: %+v", c)
 	}
 	rounds, total, err := st.rounds(ctx, "forgejo", 2, 0)
@@ -354,7 +355,8 @@ func TestDetailFollowsTheForge(t *testing.T) {
 	}
 }
 
-// TestIgnoreEndsWhenItComesBack: a finding ignored, then gone, then found again is open again.
+// TestIgnoreEndsWhenItComesBack: a finding of the baseline, ignored, then gone, then found again
+// is open again and news.
 func TestIgnoreEndsWhenItComesBack(t *testing.T) {
 	st, err := openStore(testDB(t, t.TempDir()))
 	if err != nil {
@@ -382,7 +384,10 @@ func TestIgnoreEndsWhenItComesBack(t *testing.T) {
 	}
 	save(2)    // gone
 	save(3, h) // back
-	if f, _ := st.finding(ctx, fs[0].ID); f.State() != stateOpen || f.IgnoredBy != "" {
+	if f, _ := st.finding(ctx, fs[0].ID); f.State() != stateOpen || f.IgnoredBy != "" || f.Baseline {
 		t.Fatalf("back: %+v", f)
+	}
+	if news, _, _ := st.findings(ctx, findingFilter{New: true}, 10, 0); len(news) != 1 {
+		t.Fatalf("back but not among the new ones: %+v", news)
 	}
 }

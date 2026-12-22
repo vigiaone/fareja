@@ -245,8 +245,9 @@ func (s *store) saveRound(ctx context.Context, forgeName, by string, started, fi
 				return r, err
 			}
 			if k.gone {
-				// back after it was gone: a new occurrence, so an old "it is fine" no longer covers it
-				if _, err := tx.ExecContext(ctx, q(`UPDATE findings SET ignored_at = NULL, ignored_by = '' WHERE id = ?`), k.id); err != nil {
+				// back after it was gone: a new occurrence, so an old "it is fine" no longer covers it,
+				// and it is news even if the first sighting was the baseline
+				if _, err := tx.ExecContext(ctx, q(`UPDATE findings SET ignored_at = NULL, ignored_by = '', baseline = 0 WHERE id = ?`), k.id); err != nil {
 					return r, err
 				}
 			}
