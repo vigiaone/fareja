@@ -11,7 +11,7 @@
   <table>
     <thead><tr><th>{{$.T.col_repo}}</th><th>{{$.T.col_runs}}</th><th>{{$.T.col_minutes}}</th><th>{{$.T.col_when}}</th></tr></thead>
     <tbody>{{range .Usage}}
-      <tr><td class="mono small wrap">{{.Repo}}<br><span class="small">{{.Forge}}</span></td><td>{{.Runs}}</td>
+      <tr><td class="mono small brk">{{.Repo}}<br><span class="small">{{.Forge}}</span></td><td>{{.Runs}}</td>
       <td>{{$lim := index $.Data.Heavy .Forge}}{{if and $lim (ge .Minutes $lim)}}<span class="pill danger">{{.Minutes}}</span>{{else}}{{.Minutes}}{{end}}</td><td class="small">{{when .At $.TZ $.Lang}}</td></tr>
     {{end}}</tbody>
   </table>

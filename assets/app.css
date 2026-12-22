@@ -7,7 +7,8 @@ form.inline{display:inline}
 .row .field{flex:1 1 200px}
 .filters{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px}
 .filters label{font-size:.85rem;color:var(--text-dim)}
-.wrap{overflow-wrap:anywhere;word-break:break-word}
+/* long names in a table cell; never on .wrap, which is the whole page */
+.brk{overflow-wrap:anywhere;word-break:break-word}
 .pre{white-space:pre-line}
 .bad{color:var(--warn)}
 td.actions{white-space:nowrap}
@@ -16,3 +17,11 @@ td.actions input{width:9em;font:inherit}
 /* a card holding text or a form, not a table */
 .card>p,.card>form{margin:0;padding:16px 20px}
 .card>p+p{padding-top:0}
+/* the header: the app's own links on the first line, the sections on the second */
+.toplinks{flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.toplinks .toggle,.sections .toggle{white-space:nowrap}
+.toplinks .who{max-width:15em;overflow:hidden;text-overflow:ellipsis}
+.sections{display:flex;flex-wrap:wrap;gap:4px;padding:0 0 12px;border-bottom:1px solid var(--border)}
+.sections .toggle{border-color:transparent;background:none}
+.sections .toggle:hover{color:var(--text)}
+.sections .toggle[aria-current]{border-color:var(--accent);background:var(--accent-soft);color:var(--text)}

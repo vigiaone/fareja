@@ -12,8 +12,8 @@
   <table>
     <thead><tr><th>{{$.T.col_repo}}</th><th>{{$.T.col_visibility}}</th><th>{{$.T.col_size}}</th><th>{{$.T.col_created}}</th><th>{{$.T.col_import}}</th></tr></thead>
     <tbody>{{range .Repos}}
-      <tr><td class="mono small wrap">{{if .URL}}<a href="{{.URL}}" rel="noopener noreferrer">{{.Path}}</a>{{else}}{{.Path}}{{end}}<br><span class="small">{{.Forge}}</span>{{if .Gone}} <span class="pill">{{$.T.gone}}</span>{{end}}</td>
-      <td class="small">{{.Visibility}}</td><td class="small">{{.SizeMB}} MB</td><td class="small">{{when .Created $.TZ $.Lang}}</td><td class="mono small wrap">{{.ImportURL}}</td></tr>
+      <tr><td class="mono small brk">{{if .URL}}<a href="{{.URL}}" rel="noopener noreferrer">{{.Path}}</a>{{else}}{{.Path}}{{end}}<br><span class="small">{{.Forge}}</span>{{if .Gone}} <span class="pill">{{$.T.gone}}</span>{{end}}</td>
+      <td class="small">{{.Visibility}}</td><td class="small">{{.SizeMB}} MB</td><td class="small">{{when .Created $.TZ $.Lang}}</td><td class="mono small brk">{{.ImportURL}}</td></tr>
     {{end}}</tbody>
   </table>
   {{else}}<p>{{$.T.nothing_yet}}</p>{{end}}
@@ -24,7 +24,7 @@
   <table>
     <thead><tr><th>{{$.T.col_repo}}</th><th>{{$.T.col_size}}</th><th>{{$.T.col_content}}</th><th>{{$.T.col_read}}</th></tr></thead>
     <tbody>{{range .Unread}}
-      <tr><td class="mono small wrap">{{if .URL}}<a href="{{.URL}}" rel="noopener noreferrer">{{.Path}}</a>{{else}}{{.Path}}{{end}}<br><span class="small">{{.Forge}}</span></td>
+      <tr><td class="mono small brk">{{if .URL}}<a href="{{.URL}}" rel="noopener noreferrer">{{.Path}}</a>{{else}}{{.Path}}{{end}}<br><span class="small">{{.Forge}}</span></td>
       <td class="small">{{.SizeMB}} MB</td><td><span class="pill warn">{{index $.T (print "content_" .Content)}}</span></td><td class="small">{{when .ReadAt $.TZ $.Lang}}</td></tr>
     {{end}}</tbody>
   </table>

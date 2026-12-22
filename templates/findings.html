@@ -21,8 +21,8 @@
     <tbody>{{range .Findings}}
       <tr>
         <td><span class="pill {{if .Serious}}danger{{else}}info{{end}}">{{.Kind}}</span></td>
-        <td class="mono small wrap">{{if .URL}}<a href="{{.URL}}" rel="noopener noreferrer">{{.Repo}}</a>{{else}}{{.Repo}}{{end}}<br><span class="small">{{.Forge}}</span></td>
-        <td class="mono small wrap">{{.Detail}}</td>
+        <td class="mono small brk">{{if .URL}}<a href="{{.URL}}" rel="noopener noreferrer">{{.Repo}}</a>{{else}}{{.Repo}}{{end}}<br><span class="small">{{.Forge}}</span></td>
+        <td class="mono small brk">{{.Detail}}</td>
         <td class="small">{{when .FirstSeen $.TZ $.Lang}}{{if .Baseline}}<br><span class="pill">{{$.T.baseline}}</span>{{end}}</td>
         <td class="small">{{index $.T (print "fs_" .State)}}{{if .IgnoredBy}}<br><span class="mono">{{.IgnoredBy}}</span>{{end}}</td>
         {{if $.Editor}}<td class="actions">

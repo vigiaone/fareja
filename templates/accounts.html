@@ -11,7 +11,7 @@
   <table>
     <thead><tr><th>{{$.T.col_account}}</th><th>{{$.T.col_forge}}</th><th>{{$.T.col_domain}}</th><th>{{$.T.col_state}}</th><th>{{$.T.col_created}}</th></tr></thead>
     <tbody>{{range .Accounts}}
-      <tr><td class="mono wrap">{{.Name}}{{if .Admin}} <span class="pill warn">admin</span>{{end}}</td><td class="small">{{.Forge}}</td><td class="mono small wrap">{{.Domain}}</td>
+      <tr><td class="mono brk">{{.Name}}{{if .Admin}} <span class="pill warn">admin</span>{{end}}</td><td class="small">{{.Forge}}</td><td class="mono small brk">{{.Domain}}</td>
       <td>{{if .Pending}}<span class="pill warn">{{$.T.pending}}</span>{{else if .State}}<span class="small">{{.State}}</span>{{end}}{{if .Baseline}} <span class="pill">{{$.T.baseline}}</span>{{end}}</td>
       <td class="small">{{when .Created $.TZ $.Lang}}</td></tr>
     {{end}}</tbody>

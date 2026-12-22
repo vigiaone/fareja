@@ -25,8 +25,8 @@
   <table>
     <thead><tr><th>{{$.T.col_forge}}</th><th>{{$.T.col_repo}}</th><th>{{$.T.col_kind}}</th><th>{{$.T.reason}}</th><th>{{$.T.col_by}}</th>{{if $.Editor}}<th></th>{{end}}</tr></thead>
     <tbody>{{range .Exceptions}}
-      <tr><td class="small">{{if .Forge}}{{.Forge}}{{else}}{{$.T.all}}{{end}}</td><td class="mono small wrap">{{.Repo}}{{if .Key}}<br><span class="pill">{{$.T.exc_one}}</span>{{end}}</td>
-      <td class="small">{{if .Kind}}{{.Kind}}{{else}}{{$.T.all}}{{end}}</td><td class="small wrap">{{.Reason}}</td><td class="mono small">{{.CreatedBy}}<br>{{when .CreatedAt $.TZ $.Lang}}</td>
+      <tr><td class="small">{{if .Forge}}{{.Forge}}{{else}}{{$.T.all}}{{end}}</td><td class="mono small brk">{{.Repo}}{{if .Key}}<br><span class="pill">{{$.T.exc_one}}</span>{{end}}</td>
+      <td class="small">{{if .Kind}}{{.Kind}}{{else}}{{$.T.all}}{{end}}</td><td class="small brk">{{.Reason}}</td><td class="mono small">{{.CreatedBy}}<br>{{when .CreatedAt $.TZ $.Lang}}</td>
       {{if $.Editor}}<td><form method="post" action="/exceptions/{{.ID}}/delete" class="inline">{{$.CSRF}}<button class="secondary">{{$.T.delete}}</button></form></td>{{end}}</tr>
     {{end}}</tbody>
   </table>

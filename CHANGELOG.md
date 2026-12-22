@@ -3,6 +3,12 @@
 All notable changes to fareja. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/fareja:<version>-<build>`.
 
+## 0.5.1 — 2026-12-22
+
+- The menu is easier to read: the sections have a line of their own, with the current one
+  marked, and API, release notes, language and account stay in the header. Its words no longer
+  break in the middle.
+
 ## 0.5.0 — 2026-12-22
 
 - fareja can report to vigia: with `vigia_central` in the config file, the worker sends after
