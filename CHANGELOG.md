@@ -3,8 +3,11 @@
 All notable changes to fareja. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/fareja:<version>-<build>`.
 
-## Unreleased
+## 0.4.0 — 2026-12-22
 
+- The API reads everything the panel lists: `GET /api/v1/accounts`, `/repos` (new ones, or
+  with `list=unread` the ones not read in full), `/runner` and `/exceptions`, each with
+  `forge`, `limit` and `offset` like the other lists.
 - The compose install follows the family's names: the panel's secrets in `panel.env`, the
   worker's (the forges' tokens) in `worker.env`, the settings folder mounted at `/config`.
 

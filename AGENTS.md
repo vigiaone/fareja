@@ -43,7 +43,7 @@ go run . worker                              # the jobs
 | `forges.go` | the file's `forges:` list, checked without the tokens; a forge's reader built with its token (worker only) |
 | `server.go` | routes, security headers, panic recovery, page rendering, error pages, `/api-docs` |
 | `pages.go` | summary, findings, accounts, repositories, runner, rounds, exceptions (forms behind `Require` + `CSRF`) |
-| `api.go`, `openapi.yaml` | `/api/v1` on goweb's `api.Router`: health, summary, findings, rounds, ignore (`findings:write`); the contract, embedded |
+| `api.go`, `openapi.yaml` | `/api/v1` on goweb's `api.Router`: health, summary, findings, rounds, accounts, repos, runner, exceptions, ignore (`findings:write`); the contract, embedded |
 | `scancmd.go`, `exceptcmd.go` | `fareja scan` (one round printed, nothing stored) and `fareja exception add/list/delete` |
 | `worker.go` | `fareja worker`: goweb's `jobs.Runner`, a round over all the forges queues one job per forge (payload = its name), each inside `workerLease`; resumed after a shutdown |
 | `report.go` | reporting to vigia and headless mode, off by default; removable (see rule 12) |

@@ -155,3 +155,92 @@ func TestAPIDocsPage(t *testing.T) {
 		t.Fatalf("owned and ending: %+v", toks)
 	}
 }
+
+// TestAPILists: accounts, repositories, the runner and the exceptions, as the panel shows them,
+// in the family's list shape, with their parameters checked.
+func TestAPILists(t *testing.T) {
+	f := newFixture(t, labForge, "editor")
+	seedRounds(t, f.st)
+	if _, err := f.st.addException(t.Context(), exception{Forge: "lab", Repo: "ana/", Kind: "WF", Reason: "ours", CreatedBy: "test"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.addException(t.Context(), exception{Repo: "x/y", Reason: "every forge", CreatedBy: "test"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	reader := f.token(t)
+	get := func(path string, into any) {
+		t.Helper()
+		res, body := f.api("GET", path, reader, "")
+		if res.StatusCode != 200 {
+			t.Fatalf("%s: %d %s", path, res.StatusCode, body)
+		}
+		if err := json.Unmarshal([]byte(body), into); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+	}
+	for _, p := range []string{"/api/v1/accounts", "/api/v1/repos", "/api/v1/runner", "/api/v1/exceptions"} {
+		if res, _ := f.api("GET", p, "", ""); res.StatusCode != 401 {
+			t.Errorf("%s without a token: %d", p, res.StatusCode)
+		}
+		for _, q := range []string{"forge=other", "limit=500", "offset=-1"} {
+			if res, _ := f.api("GET", p+"?"+q, reader, ""); res.StatusCode != 400 {
+				t.Errorf("%s?%s: %d", p, q, res.StatusCode)
+			}
+		}
+	}
+
+	var as struct {
+		Version string `json:"version"`
+		api.List
+		Accounts []apiAccount `json:"accounts"`
+	}
+	get("/api/v1/accounts?forge=lab", &as)
+	if as.Version != version || as.Total != 1 || len(as.Accounts) != 1 || as.Accounts[0].Name != "waiting" ||
+		!as.Accounts[0].Pending || as.Accounts[0].Domain != "example.test" || !as.Accounts[0].Baseline {
+		t.Fatalf("accounts: %+v", as)
+	}
+
+	var rs struct {
+		Which string `json:"list"`
+		api.List
+		Repos []apiRepo `json:"repos"`
+	}
+	get("/api/v1/repos", &rs)
+	if rs.Which != "new" || rs.Total != 1 || rs.Repos[0].Path != "bob/new<b>" || rs.Repos[0].SizeKB != 2048 ||
+		rs.Repos[0].URL != "https://forge.example/bob/new<b>" {
+		t.Fatalf("new repos: %+v", rs)
+	}
+	get("/api/v1/repos?list=unread", &rs)
+	if rs.Which != "unread" || rs.Total != 0 || len(rs.Repos) != 0 {
+		t.Fatalf("unread repos: %+v", rs)
+	}
+	if res, _ := f.api("GET", "/api/v1/repos?list=all", reader, ""); res.StatusCode != 400 {
+		t.Errorf("list=all: %d", res.StatusCode)
+	}
+
+	var us struct {
+		api.List
+		Usage []apiUsage `json:"usage"`
+	}
+	get("/api/v1/runner", &us)
+	if us.Total != 1 || us.Usage[0].Minutes != 400 || us.Usage[0].Runs != 9 || us.Usage[0].HeavyMinutes != 180 || us.Usage[0].At == nil {
+		t.Fatalf("runner: %+v", us)
+	}
+
+	var es struct {
+		api.List
+		Exceptions []apiException `json:"exceptions"`
+	}
+	get("/api/v1/exceptions?forge=lab", &es)
+	if es.Total != 2 || len(es.Exceptions) != 2 {
+		t.Fatalf("exceptions for lab (its own and every forge's): %+v", es)
+	}
+	get("/api/v1/exceptions?limit=1&offset=1", &es)
+	if es.Total != 2 || len(es.Exceptions) != 1 || es.Limit != 1 || es.Offset != 1 {
+		t.Fatalf("exceptions page: %+v", es)
+	}
+	get("/api/v1/exceptions?offset=9", &es)
+	if es.Total != 2 || len(es.Exceptions) != 0 {
+		t.Fatalf("past the end: %+v", es)
+	}
+}

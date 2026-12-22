@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -352,15 +353,25 @@ type account struct {
 
 // accounts: the ones waiting for approval first, then the newest seen.
 func (s *store) accounts(ctx context.Context, forgeName string, limit int) ([]account, error) {
+	as, _, err := s.accountsPage(ctx, forgeName, limit, 0)
+	return as, err
+}
+
+// accountsPage is accounts with an offset and the total that match (the API's list).
+func (s *store) accountsPage(ctx context.Context, forgeName string, limit, offset int) ([]account, int, error) {
 	where, args := "", []any{}
 	if forgeName != "" {
 		where, args = ` WHERE a.forge = ?`, []any{forgeName}
 	}
+	var total int
+	if err := s.db.QueryRowContext(ctx, s.q(`SELECT COUNT(*) FROM accounts a`+where), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
 	rows, err := s.db.QueryContext(ctx, s.q(`SELECT a.forge, a.name, a.domain, a.state, a.pending, a.admin, a.created, a.first_seen,
   a.first_round = (SELECT MIN(x.id) FROM rounds x WHERE x.forge = a.forge AND x.state = 'complete')
-  FROM accounts a`+where+` ORDER BY a.pending DESC, a.created DESC, a.name LIMIT ?`), append(args, limit)...)
+  FROM accounts a`+where+` ORDER BY a.pending DESC, a.created DESC, a.name LIMIT ? OFFSET ?`), append(args, limit, offset)...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	out := []account{}
@@ -372,13 +383,13 @@ func (s *store) accounts(ctx context.Context, forgeName string, limit int) ([]ac
 			baseline       sql.NullBool
 		)
 		if err := rows.Scan(&a.Forge, &a.Name, &a.Domain, &a.State, &pending, &admin, &created, &first, &baseline); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		a.Pending, a.Admin, a.Baseline = pending == 1, admin == 1, baseline.Bool
 		a.Created, a.FirstSeen = dbkit.ParseTime(created), dbkit.ParseTime(first)
 		out = append(out, a)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 // repo is one row of repos.
@@ -398,26 +409,47 @@ type repo struct {
 
 func (r repo) SizeMB() int64 { return r.SizeKB / 1024 }
 
+// The two lists of repositories: the panel's page and the API's ?list=.
+const (
+	repoListNew    = "new"    // first seen after their forge's first round, newest first
+	repoListUnread = "unread" // content not read in full (failed, too big, partial), largest first
+)
+
+var repoLists = map[string][2]string{ // list -> condition, order
+	repoListNew:    {`r.first_round > (SELECT MIN(x.id) FROM rounds x WHERE x.forge = r.forge AND x.state = 'complete')`, `r.first_seen DESC, r.path`},
+	repoListUnread: {`r.gone_at IS NULL AND r.content IN ('failed', 'too_big', 'partial')`, `r.size_kb DESC, r.path`},
+}
+
 // newRepos: the repositories first seen after their forge's first round, newest first.
 func (s *store) newRepos(ctx context.Context, forgeName string, limit int) ([]repo, error) {
-	return s.repoList(ctx, forgeName, `r.first_round > (SELECT MIN(x.id) FROM rounds x WHERE x.forge = r.forge AND x.state = 'complete')`,
-		`r.first_seen DESC, r.path`, limit)
+	rs, _, err := s.reposPage(ctx, repoListNew, forgeName, limit, 0)
+	return rs, err
 }
 
 // unreadRepos: the repositories whose content could not be read in full, largest first.
 func (s *store) unreadRepos(ctx context.Context, forgeName string, limit int) ([]repo, error) {
-	return s.repoList(ctx, forgeName, `r.gone_at IS NULL AND r.content IN ('failed', 'too_big', 'partial')`, `r.size_kb DESC, r.path`, limit)
+	rs, _, err := s.reposPage(ctx, repoListUnread, forgeName, limit, 0)
+	return rs, err
 }
 
-func (s *store) repoList(ctx context.Context, forgeName, cond, order string, limit int) ([]repo, error) {
-	args := []any{}
+// reposPage is one of repoLists with an offset and the total that match.
+func (s *store) reposPage(ctx context.Context, list, forgeName string, limit, offset int) ([]repo, int, error) {
+	l, ok := repoLists[list]
+	if !ok {
+		return nil, 0, fmt.Errorf("no repository list %q", list)
+	}
+	cond, args := l[0], []any{}
 	if forgeName != "" {
 		cond, args = cond+` AND r.forge = ?`, []any{forgeName}
 	}
+	var total int
+	if err := s.db.QueryRowContext(ctx, s.q(`SELECT COUNT(*) FROM repos r WHERE `+cond), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
 	rows, err := s.db.QueryContext(ctx, s.q(`SELECT r.forge, r.path, r.visibility, r.import_url, r.size_kb, r.created, r.first_seen,
-  r.last_activity, r.content, r.read_at, r.gone_at IS NOT NULL FROM repos r WHERE `+cond+` ORDER BY `+order+` LIMIT ?`), append(args, limit)...)
+  r.last_activity, r.content, r.read_at, r.gone_at IS NOT NULL FROM repos r WHERE `+cond+` ORDER BY `+l[1]+` LIMIT ? OFFSET ?`), append(args, limit, offset)...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	out := []repo{}
@@ -427,12 +459,12 @@ func (s *store) repoList(ctx context.Context, forgeName, cond, order string, lim
 			created, first, activity, read sql.NullString
 		)
 		if err := rows.Scan(&r.Forge, &r.Path, &r.Visibility, &r.ImportURL, &r.SizeKB, &created, &first, &activity, &r.Content, &read, &r.Gone); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		r.Created, r.FirstSeen, r.LastActivity, r.ReadAt = dbkit.ParseTime(created), dbkit.ParseTime(first), dbkit.ParseTime(activity), dbkit.ParseTime(read)
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 // usageRow is one repository's use of the shared runner in the 24 h before a round.
@@ -446,15 +478,26 @@ type usageRow struct {
 
 // usage is the runner's use as the last complete round of each forge saw it, heaviest first.
 func (s *store) usage(ctx context.Context, forgeName string, limit int) ([]usageRow, error) {
+	us, _, err := s.usagePage(ctx, forgeName, limit, 0)
+	return us, err
+}
+
+// usagePage is usage with an offset and the total that match.
+func (s *store) usagePage(ctx context.Context, forgeName string, limit, offset int) ([]usageRow, int, error) {
 	cond, args := "", []any{}
 	if forgeName != "" {
 		cond, args = ` AND u.forge = ?`, []any{forgeName}
 	}
-	rows, err := s.db.QueryContext(ctx, s.q(`SELECT u.forge, u.repo, u.runs, u.minutes, r.started_at FROM usage u JOIN rounds r ON r.id = u.round_id
-  WHERE u.round_id IN (SELECT MAX(id) FROM rounds WHERE state = 'complete' GROUP BY forge)`+cond+`
-  ORDER BY u.minutes DESC, u.runs DESC, u.repo LIMIT ?`), append(args, limit)...)
+	from := ` FROM usage u JOIN rounds r ON r.id = u.round_id
+  WHERE u.round_id IN (SELECT MAX(id) FROM rounds WHERE state = 'complete' GROUP BY forge)` + cond
+	var total int
+	if err := s.db.QueryRowContext(ctx, s.q(`SELECT COUNT(*)`+from), args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.db.QueryContext(ctx, s.q(`SELECT u.forge, u.repo, u.runs, u.minutes, r.started_at`+from+`
+  ORDER BY u.minutes DESC, u.runs DESC, u.repo LIMIT ? OFFSET ?`), append(args, limit, offset)...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	out := []usageRow{}
@@ -464,12 +507,12 @@ func (s *store) usage(ctx context.Context, forgeName string, limit int) ([]usage
 			at sql.NullString
 		)
 		if err := rows.Scan(&u.Forge, &u.Repo, &u.Runs, &u.Minutes, &at); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		u.At = dbkit.ParseTime(at)
 		out = append(out, u)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 func knownKind(k string) bool { return slices.Contains(scan.Kinds, k) }

@@ -165,6 +165,10 @@ docker compose exec fareja /fareja token revoke <id>
 | `GET /api/v1/summary` | token | each forge, its last round and what is open |
 | `GET /api/v1/findings` | token | findings, newest first (`forge`, `state`, `kind`, `new`, `limit`, `offset`) |
 | `GET /api/v1/rounds` | token | rounds, newest first (`forge`, `limit`, `offset`) |
+| `GET /api/v1/accounts` | token | the forges' accounts, waiting for approval first (`forge`, `limit`, `offset`) |
+| `GET /api/v1/repos` | token | new repositories, or with `list=unread` the ones not read in full (`forge`, `limit`, `offset`) |
+| `GET /api/v1/runner` | token | the shared runner's use, heaviest first (`forge`, `limit`, `offset`) |
+| `GET /api/v1/exceptions` | token | the exceptions (`forge`, `limit`, `offset`) |
 | `POST /api/v1/findings/{id}/ignore` | `findings:write` | mark a finding as fine |
 | `DELETE /api/v1/findings/{id}/ignore` | `findings:write` | open it again |
 

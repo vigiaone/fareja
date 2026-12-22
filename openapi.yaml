@@ -21,6 +21,8 @@ security:
   - session: []
 tags:
   - name: findings
+  - name: forges
+    description: What the rounds saw on each forge besides findings.
   - name: meta
 paths:
   /api/v1/health:
@@ -174,6 +176,142 @@ paths:
                       rounds:
                         type: array
                         items: {$ref: "#/components/schemas/Round"}
+        "400": {$ref: "#/components/responses/BadParameter"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/accounts:
+    get:
+      tags: [forges]
+      operationId: listAccounts
+      summary: The forges' accounts
+      description: >-
+        Waiting for approval first, then the newest.
+      parameters:
+        - name: forge
+          in: query
+          description: A forge's name from the config file; empty = every forge.
+          schema: {type: string}
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: A page of accounts.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/List"
+                  - type: object
+                    required: [version, accounts]
+                    properties:
+                      version: {type: string}
+                      accounts:
+                        type: array
+                        items: {$ref: "#/components/schemas/Account"}
+        "400": {$ref: "#/components/responses/BadParameter"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/repos:
+    get:
+      tags: [forges]
+      operationId: listRepos
+      summary: Repositories, the new ones or the ones not read in full
+      description: >-
+        `list=new` (the default): first seen after their forge's first round, newest first. `list=unread`: content not read in full (failed, too big, partial), largest first.
+      parameters:
+        - name: forge
+          in: query
+          description: A forge's name from the config file; empty = every forge.
+          schema: {type: string}
+        - name: list
+          in: query
+          schema: {type: string, enum: [new, unread], default: new}
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: A page of repos.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/List"
+                  - type: object
+                    required: [version, repos]
+                    properties:
+                      version: {type: string}
+                      list: {type: string, enum: [new, unread]}
+                      repos:
+                        type: array
+                        items: {$ref: "#/components/schemas/Repo"}
+        "400": {$ref: "#/components/responses/BadParameter"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/runner:
+    get:
+      tags: [forges]
+      operationId: listRunner
+      summary: The shared runner's use, heaviest first
+      description: >-
+        Per repository, in the 24 h before each forge's last complete round.
+      parameters:
+        - name: forge
+          in: query
+          description: A forge's name from the config file; empty = every forge.
+          schema: {type: string}
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: A page of usage.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/List"
+                  - type: object
+                    required: [version, usage]
+                    properties:
+                      version: {type: string}
+                      usage:
+                        type: array
+                        items: {$ref: "#/components/schemas/Usage"}
+        "400": {$ref: "#/components/responses/BadParameter"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "429": {$ref: "#/components/responses/TooMany"}
+        "500": {$ref: "#/components/responses/Internal"}
+  /api/v1/exceptions:
+    get:
+      tags: [findings]
+      operationId: listExceptions
+      summary: The exceptions
+      description: >-
+        What is never news. `forge=` keeps the exceptions that apply to that forge: its own and the ones for every forge.
+      parameters:
+        - name: forge
+          in: query
+          description: A forge's name from the config file; empty = every forge.
+          schema: {type: string}
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: A page of exceptions.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/List"
+                  - type: object
+                    required: [version, exceptions]
+                    properties:
+                      version: {type: string}
+                      exceptions:
+                        type: array
+                        items: {$ref: "#/components/schemas/Exception"}
         "400": {$ref: "#/components/responses/BadParameter"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "429": {$ref: "#/components/responses/TooMany"}
@@ -374,3 +512,58 @@ components:
         gone_at: {$ref: "#/components/schemas/Time"}
         ignored_at: {$ref: "#/components/schemas/Time"}
         ignored_by: {type: string}
+    Account:
+      type: object
+      required: [forge, name, domain, state, pending, admin, created, first_seen, baseline]
+      properties:
+        forge: {type: string}
+        name: {type: string, description: "From the forge: cleaned and cut at 300 characters."}
+        domain: {type: string, description: The e-mail's domain, when the forge shows it.}
+        state: {type: string}
+        pending: {type: boolean, description: Waiting for an administrator's approval.}
+        admin: {type: boolean}
+        created: {$ref: "#/components/schemas/Time"}
+        first_seen: {$ref: "#/components/schemas/Time"}
+        baseline: {type: boolean, description: Seen on the forge's first round.}
+    Repo:
+      type: object
+      required: [forge, path, url, visibility, import_url, size_kb, created, first_seen, last_activity, content, read_at, gone]
+      properties:
+        forge: {type: string}
+        path: {type: string}
+        url: {type: string, description: "The repository in a browser; empty when its forge left the file."}
+        visibility: {type: string}
+        import_url: {type: string, description: Where it was imported or mirrored from; empty when neither.}
+        size_kb: {type: integer}
+        created: {$ref: "#/components/schemas/Time"}
+        first_seen: {$ref: "#/components/schemas/Time"}
+        last_activity: {$ref: "#/components/schemas/Time"}
+        content:
+          type: string
+          enum: [read, partial, failed, too_big, ""]
+          description: How its content was read the last time; empty when empty, or not read again since.
+        read_at: {$ref: "#/components/schemas/Time"}
+        gone: {type: boolean}
+    Usage:
+      type: object
+      required: [forge, repo, url, runs, minutes, heavy_minutes, at]
+      properties:
+        forge: {type: string}
+        repo: {type: string}
+        url: {type: string}
+        runs: {type: integer}
+        minutes: {type: integer}
+        heavy_minutes: {type: integer, description: "The forge's threshold for HEAVY in 24 h; 0 = off."}
+        at: {$ref: "#/components/schemas/Time"}
+    Exception:
+      type: object
+      required: [id, forge, repo, kind, key, reason, created_by, created_at]
+      properties:
+        id: {type: integer}
+        forge: {type: string, description: '"" = every forge.'}
+        repo: {type: string, description: A repository, or a group when it ends in /.}
+        kind: {type: string, description: '"" = every kind.'}
+        key: {type: string, description: 'One finding; "" = every finding that matches the rest.'}
+        reason: {type: string}
+        created_by: {type: string}
+        created_at: {$ref: "#/components/schemas/Time"}

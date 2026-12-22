@@ -37,6 +37,10 @@ func (s *server) apiRoutes(mux *http.ServeMux) *api.Router {
 	r.Handle("GET /summary", read(http.HandlerFunc(s.apiSummary)))
 	r.Handle("GET /findings", read(http.HandlerFunc(s.apiFindings)))
 	r.Handle("GET /rounds", read(http.HandlerFunc(s.apiRounds)))
+	r.Handle("GET /accounts", read(http.HandlerFunc(s.apiAccounts)))
+	r.Handle("GET /repos", read(http.HandlerFunc(s.apiRepos)))
+	r.Handle("GET /runner", read(http.HandlerFunc(s.apiRunner)))
+	r.Handle("GET /exceptions", read(http.HandlerFunc(s.apiExceptions)))
 	r.Handle("POST /findings/{id}/ignore", write(s.apiIgnore))
 	r.Handle("DELETE /findings/{id}/ignore", write(s.apiReopen))
 	if err := r.ServeSpec(openapiDoc); err != nil {
@@ -293,4 +297,181 @@ func (s *server) apiSetIgnored(w http.ResponseWriter, r *http.Request, on bool) 
 		Version string     `json:"version"`
 		Finding apiFinding `json:"finding"`
 	}{version, s.apiFindingOf(f)})
+}
+
+// listQuery reads a list's page and its forge parameter (a name from the file, or empty); false
+// when it answered 400.
+func (s *server) listQuery(w http.ResponseWriter, r *http.Request) (api.Page, string, bool) {
+	pg, err := api.ParsePage(r)
+	if err != nil {
+		badParam(w, err.Error())
+		return pg, "", false
+	}
+	name := r.URL.Query().Get("forge")
+	if name != "" && !hasForge(s.settings().forges, name) {
+		badParam(w, "forge is the name of a forge in the config file")
+		return pg, "", false
+	}
+	return pg, name, true
+}
+
+type apiAccount struct {
+	Forge     string  `json:"forge"`
+	Name      string  `json:"name"`
+	Domain    string  `json:"domain"`
+	State     string  `json:"state"`
+	Pending   bool    `json:"pending"`
+	Admin     bool    `json:"admin"`
+	Created   *string `json:"created"`
+	FirstSeen *string `json:"first_seen"`
+	Baseline  bool    `json:"baseline"`
+}
+
+// GET /api/v1/accounts?forge=&limit=50&offset=0: waiting for approval first, then the newest.
+func (s *server) apiAccounts(w http.ResponseWriter, r *http.Request) {
+	pg, name, ok := s.listQuery(w, r)
+	if !ok {
+		return
+	}
+	as, total, err := s.st.accountsPage(r.Context(), name, pg.Limit, pg.Offset)
+	if err != nil {
+		s.apiFail(w, "accounts", err)
+		return
+	}
+	out := []apiAccount{}
+	for _, a := range as {
+		out = append(out, apiAccount{Forge: a.Forge, Name: a.Name, Domain: a.Domain, State: a.State, Pending: a.Pending,
+			Admin: a.Admin, Created: api.Time(a.Created), FirstSeen: api.Time(a.FirstSeen), Baseline: a.Baseline})
+	}
+	api.JSON(w, http.StatusOK, struct {
+		Version string `json:"version"`
+		api.List
+		Accounts []apiAccount `json:"accounts"`
+	}{version, api.List{Total: total, Limit: pg.Limit, Offset: pg.Offset}, out})
+}
+
+type apiRepo struct {
+	Forge        string  `json:"forge"`
+	Path         string  `json:"path"`
+	URL          string  `json:"url"`
+	Visibility   string  `json:"visibility"`
+	ImportURL    string  `json:"import_url"`
+	SizeKB       int64   `json:"size_kb"`
+	Created      *string `json:"created"`
+	FirstSeen    *string `json:"first_seen"`
+	LastActivity *string `json:"last_activity"`
+	Content      string  `json:"content"`
+	ReadAt       *string `json:"read_at"`
+	Gone         bool    `json:"gone"`
+}
+
+// GET /api/v1/repos?list=new|unread&forge=&limit=50&offset=0: the panel's two lists.
+func (s *server) apiRepos(w http.ResponseWriter, r *http.Request) {
+	pg, name, ok := s.listQuery(w, r)
+	if !ok {
+		return
+	}
+	list := r.URL.Query().Get("list")
+	if list == "" {
+		list = repoListNew
+	}
+	if _, known := repoLists[list]; !known {
+		badParam(w, "list is new or unread")
+		return
+	}
+	rs, total, err := s.st.reposPage(r.Context(), list, name, pg.Limit, pg.Offset)
+	if err != nil {
+		s.apiFail(w, "repos", err)
+		return
+	}
+	out := []apiRepo{}
+	for _, x := range rs {
+		out = append(out, apiRepo{Forge: x.Forge, Path: x.Path, URL: s.forgeURL(x.Forge, x.Path), Visibility: x.Visibility,
+			ImportURL: x.ImportURL, SizeKB: x.SizeKB, Created: api.Time(x.Created), FirstSeen: api.Time(x.FirstSeen),
+			LastActivity: api.Time(x.LastActivity), Content: x.Content, ReadAt: api.Time(x.ReadAt), Gone: x.Gone})
+	}
+	api.JSON(w, http.StatusOK, struct {
+		Version  string `json:"version"`
+		RepoList string `json:"list"`
+		api.List
+		Repos []apiRepo `json:"repos"`
+	}{version, list, api.List{Total: total, Limit: pg.Limit, Offset: pg.Offset}, out})
+}
+
+type apiUsage struct {
+	Forge        string  `json:"forge"`
+	Repo         string  `json:"repo"`
+	URL          string  `json:"url"`
+	Runs         int     `json:"runs"`
+	Minutes      int     `json:"minutes"`
+	HeavyMinutes int     `json:"heavy_minutes"`
+	At           *string `json:"at"`
+}
+
+// GET /api/v1/runner?forge=&limit=50&offset=0: the runner's use in the 24 h before each forge's
+// last complete round, heaviest first.
+func (s *server) apiRunner(w http.ResponseWriter, r *http.Request) {
+	pg, name, ok := s.listQuery(w, r)
+	if !ok {
+		return
+	}
+	us, total, err := s.st.usagePage(r.Context(), name, pg.Limit, pg.Offset)
+	if err != nil {
+		s.apiFail(w, "usage", err)
+		return
+	}
+	heavy := map[string]int{}
+	for _, fc := range s.settings().forges {
+		heavy[fc.Name] = fc.heavy()
+	}
+	out := []apiUsage{}
+	for _, u := range us {
+		out = append(out, apiUsage{Forge: u.Forge, Repo: u.Repo, URL: s.forgeURL(u.Forge, u.Repo), Runs: u.Runs,
+			Minutes: u.Minutes, HeavyMinutes: heavy[u.Forge], At: api.Time(u.At)})
+	}
+	api.JSON(w, http.StatusOK, struct {
+		Version string `json:"version"`
+		api.List
+		Usage []apiUsage `json:"usage"`
+	}{version, api.List{Total: total, Limit: pg.Limit, Offset: pg.Offset}, out})
+}
+
+type apiException struct {
+	ID        int64   `json:"id"`
+	Forge     string  `json:"forge"`
+	Repo      string  `json:"repo"`
+	Kind      string  `json:"kind"`
+	Key       string  `json:"key"`
+	Reason    string  `json:"reason"`
+	CreatedBy string  `json:"created_by"`
+	CreatedAt *string `json:"created_at"`
+}
+
+// GET /api/v1/exceptions?forge=&limit=50&offset=0: what is never news, by forge and repository.
+// forge= keeps the exceptions that apply to that forge (its own and the ones for every forge).
+func (s *server) apiExceptions(w http.ResponseWriter, r *http.Request) {
+	pg, name, ok := s.listQuery(w, r)
+	if !ok {
+		return
+	}
+	es, err := s.st.exceptions(r.Context()) // a short list, written by people: paged here
+	if err != nil {
+		s.apiFail(w, "exceptions", err)
+		return
+	}
+	out := []apiException{}
+	for _, e := range es {
+		if name != "" && e.Forge != "" && e.Forge != name {
+			continue
+		}
+		out = append(out, apiException{ID: e.ID, Forge: e.Forge, Repo: e.Repo, Kind: e.Kind, Key: e.Key, Reason: e.Reason,
+			CreatedBy: e.CreatedBy, CreatedAt: api.Time(e.CreatedAt)})
+	}
+	total := len(out)
+	out = out[min(pg.Offset, total):min(pg.Offset+pg.Limit, total)]
+	api.JSON(w, http.StatusOK, struct {
+		Version string `json:"version"`
+		api.List
+		Exceptions []apiException `json:"exceptions"`
+	}{version, api.List{Total: total, Limit: pg.Limit, Offset: pg.Offset}, out})
 }
