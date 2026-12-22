@@ -14,6 +14,9 @@ form.inline{display:inline}
 td.actions{white-space:nowrap}
 td.actions input{width:9em;font:inherit}
 .tile .val a.danger{color:var(--danger)}
+/* a label that is a link: the pill says so, no underline */
+a.pill{text-decoration:none}
+a.pill:hover{background:var(--surface-2)}
 /* a card holding text or a form, not a table */
 .card>p,.card>form{margin:0;padding:16px 20px}
 .card>p+p{padding-top:0}
