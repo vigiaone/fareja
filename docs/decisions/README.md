@@ -13,5 +13,6 @@ don't need one.
 
 The template comes with [0001](0001-record-decisions.md),
 [0002](0002-yaml-first-config.md) (YAML-first configuration) and the template's 0003, here
-[0005](0005-env-only-secrets.md) (the environment holds only secrets and bootstrap): they are the
-app's decisions too.
+[0005](0005-env-only-secrets.md) (the environment holds only secrets and bootstrap) and the
+template's 0004, here [0006](0006-names-and-files.md) (one name per app, the files and folders):
+they are the app's decisions too.

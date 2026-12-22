@@ -39,7 +39,7 @@ var (
 	workerStarts []func(ctx context.Context, w *worker, listen string) error // when the worker starts
 )
 
-// envConfig is what comes from the environment (see .env.example).
+// envConfig is what comes from the environment (see panel.env.example and worker.env.example).
 type envConfig struct {
 	listen  string // FAREJA_LISTEN: host:port or :port; the healthcheck follows it
 	dataDir string // FAREJA_DATA_DIR: accounts, tokens, revoked sessions, the SQLite file

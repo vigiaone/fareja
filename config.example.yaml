@@ -1,7 +1,12 @@
-# fareja.yaml — every setting of fareja in one file (docs/decisions/0002). Copy it to fareja.yaml
-# and point FAREJA_CONFIG at it. Unknown keys are refused. Secrets are never here: a key ending in
-# _env names the variable that holds the value. The environment holds only FAREJA_LISTEN,
-# FAREJA_DATA_DIR, FAREJA_DB, FAREJA_CONFIG and the secrets (see .env.example).
+# fareja.yaml — every setting of fareja in one file (docs/decisions/0002). Copy it to
+# config/fareja.yaml; compose mounts config/ at /config and sets FAREJA_CONFIG=/config/fareja.yaml
+# (docs/decisions/0006). Unknown keys are refused. Secrets are never here: a key ending in _env
+# names the variable that holds the value, one of its own (not FAREJA_DB, FAREJA_SECRET or another
+# of fareja's, not one another key names). The environment holds only FAREJA_LISTEN,
+# FAREJA_DATA_DIR, FAREJA_DB, FAREJA_CONFIG and the secrets (panel.env.example,
+# worker.env.example); a variable that used to hold a setting (FAREJA_BASE_URL...) refuses the
+# start (docs/decisions/0005). The sign-in providers live here, in this file, not in a separate
+# auth.yaml.
 #
 # The app reads the file again every minute. lang and forges change at once; the rest
 # waits for a restart (the log says so). A file that doesn't parse is refused and the last good

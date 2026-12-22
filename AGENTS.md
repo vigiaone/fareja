@@ -24,8 +24,8 @@ docker build --build-arg BUILD=local -t fareja:local .
 Run it locally (SQLite in `./data`, a local account):
 
 ```sh
-cp config.example.yaml fareja.yaml            # gitignored
-export FAREJA_CONFIG=fareja.yaml FAREJA_SECRET=$(openssl rand -hex 32) FAREJA_AUTH_KEY=$(openssl rand -hex 32)
+mkdir -p config && cp config.example.yaml config/fareja.yaml   # gitignored
+export FAREJA_CONFIG=config/fareja.yaml FAREJA_SECRET=$(openssl rand -hex 32) FAREJA_AUTH_KEY=$(openssl rand -hex 32)
 go run . user add ana editor                 # prints a password; TOTP from admin up
 go run . &                                   # the panel on :8080
 go run . worker                              # the jobs
@@ -56,9 +56,9 @@ go run . worker                              # the jobs
 | `templates/` | `base.html` (head/foot), one file per page, `error.html`; the API page is goweb's |
 | `assets/` | `style.css` and `fonts/` (copies from open/base/ui, never edited here), `app.css` (ours) |
 | `*_test.go` | `testdb_test.go` (the test database and the signed-in fixture), one test file per area |
-| `config.example.yaml`, `.env.example`, `panel.env.example`, `worker.env.example`, `docker-compose.yml`, `Dockerfile` | how it runs (README > Install); change them with the README |
+| `config.example.yaml`, `.env.example` (compose's), `panel.env.example`, `worker.env.example`, `docker-compose.yml`, `Dockerfile` | how it runs (README > Install); names from decision 0006; change them with the README |
 | `.gitlab-ci.yml` | shared security stage + tests on both databases + image build on `main` |
-| `docs/decisions/` | decisions that are expensive to change (0002: YAML-first config, 0003: read the forges through the API, 0004: findings and exceptions, 0005: the environment holds only secrets and bootstrap) |
+| `docs/decisions/` | decisions that are expensive to change (0002: YAML-first config, 0003: read the forges through the API, 0004: findings and exceptions, 0005: the environment holds only secrets and bootstrap, 0006: one name per app, the files and folders) |
 
 ## Rules a change must keep
 
@@ -140,6 +140,13 @@ Each rule: what, the goweb decision behind it, the best example among our apps.
 18. **Tests run in CI for real**, offline (fake upstreams with httptest), on both databases. A
     test skipped in CI is a gap. A behaviour change comes with its test.
 19. **Expensive decisions are written down** in `docs/decisions/`, in the same commit as the change.
+20. **Names and files follow the app's name** (here 0006, go-app-template's 0004). The prefix is
+    `FAREJA_`, the settings `fareja.yaml` in a `config/` folder mounted read-only at `/config`
+    (`FAREJA_CONFIG=/config/fareja.yaml`), one env file per process: `panel.env` for the panel,
+    `worker.env` for the worker (never a share of the panel's: the forges' tokens are only
+    there). A new secret goes in the example of the process that reads it. The containers are
+    `fareja` and `fareja-worker`, the docker network `fareja`. The state folder (`./data/fareja`,
+    `/var/lib/fareja`) is the panel's alone: the worker mounts none.
 
 ## Releasing
 
