@@ -3,6 +3,10 @@
 All notable changes to fareja. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/fareja:<version>-<build>`.
 
+## Unreleased
+
+- Built on goweb 0.29.0.
+
 ## 0.2.5 — 2026-12-21
 
 - A finding that goes away and later comes back counts as new, even if it was there on the

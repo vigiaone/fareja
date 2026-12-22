@@ -93,6 +93,9 @@ func newFixture(t *testing.T, yml, level string) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// a request with a token records its use in the background (goweb 0.29.0): wait for it
+	// before t.TempDir() removes the data directory
+	t.Cleanup(s.tokens.Wait)
 	ts.Config.Handler = s.routes()
 	f := &fixture{ts: ts, s: s, st: st, dir: dir}
 	jar, _ := cookiejar.New(nil)
