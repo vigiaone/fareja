@@ -180,8 +180,18 @@ type forgeCount struct {
 	NewRepos int // first seen in the last 7 days, after the forge's first round
 }
 
+// querier is what counts reads through: the database, or the transaction of a round.
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
 // counts is the summary of every forge that has data, by name.
 func (s *store) counts(ctx context.Context, now time.Time) (map[string]*forgeCount, error) {
+	return s.countsOn(ctx, s.db, now)
+}
+
+// countsOn is counts read through db or a transaction (a round's, before its commit).
+func (s *store) countsOn(ctx context.Context, db querier, now time.Time) (map[string]*forgeCount, error) {
 	out := map[string]*forgeCount{}
 	get := func(name string) *forgeCount {
 		if out[name] == nil {
@@ -190,7 +200,7 @@ func (s *store) counts(ctx context.Context, now time.Time) (map[string]*forgeCou
 		return out[name]
 	}
 	where, args := findingFilter{}.where()
-	rows, err := s.db.QueryContext(ctx, s.q(`SELECT f.forge, f.kind, f.baseline, COUNT(*) FROM findings f`+where+` GROUP BY f.forge, f.kind, f.baseline`), args...)
+	rows, err := db.QueryContext(ctx, s.q(`SELECT f.forge, f.kind, f.baseline, COUNT(*) FROM findings f`+where+` GROUP BY f.forge, f.kind, f.baseline`), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -229,7 +239,7 @@ func (s *store) counts(ctx context.Context, now time.Time) (map[string]*forgeCou
   AND r.first_round > (SELECT MIN(x.id) FROM rounds x WHERE x.forge = r.forge AND x.state = 'complete') GROUP BY r.forge`,
 			[]any{dbTime(now.Add(-7 * 24 * time.Hour))}, func(c *forgeCount, n int) { c.NewRepos = n }},
 	} {
-		rows, err := s.db.QueryContext(ctx, s.q(g.query), g.args...)
+		rows, err := db.QueryContext(ctx, s.q(g.query), g.args...)
 		if err != nil {
 			return nil, err
 		}

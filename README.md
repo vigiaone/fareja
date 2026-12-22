@@ -196,7 +196,10 @@ accounts (`users.json`), the API tokens (`tokens.json`, hashed) and the sessions
 sign-out (`sessions.json`). Why the config is one file: [decision 0002](docs/decisions/0002-yaml-first-config.md).
 
 **Reporting to vigia** (optional, off by default): with `vigia_central` in the config file the
-worker sends what the app collects to the family's central platform, outbound only; with
+worker sends after each forge's round a summary of it (counts only, never a repository, an
+account or a finding: [decision 0007](docs/decisions/0007-report-counts-only.md)) to the family's
+central platform, outbound only. The token variable (`VIGIA_CENTRAL_TOKEN`) goes in
+`worker.env`; set `instance:` too, or the platform sees the container's host name. With
 `panel: false` the installation is headless. See `report.go`.
 
 ## Testing and security

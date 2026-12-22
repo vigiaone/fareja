@@ -46,7 +46,7 @@ go run . worker                              # the jobs
 | `api.go`, `openapi.yaml` | `/api/v1` on goweb's `api.Router`: health, summary, findings, rounds, accounts, repos, runner, exceptions, ignore (`findings:write`); the contract, embedded |
 | `scancmd.go`, `exceptcmd.go` | `fareja scan` (one round printed, nothing stored) and `fareja exception add/list/delete` |
 | `worker.go` | `fareja worker`: goweb's `jobs.Runner`, a round over all the forges queues one job per forge (payload = its name), each inside `workerLease`; resumed after a shutdown |
-| `report.go` | reporting to vigia and headless mode, off by default; removable (see rule 12) |
+| `report.go` | reporting to vigia (a summary per forge after its round, `reportForge`) and headless mode, off by default; removable (see rule 12) |
 | `i18n.go` | every text in pt and en; language from `?lang=`, cookie, Accept-Language, the file's `lang` |
 | `version.go` | version `X.Y.Z-BUILD` from `VERSION` + CI build number; releases from `CHANGELOG.md` |
 | `internal/forge/` | the readers of GitLab and Forgejo: accounts, repositories, uploads, packages, sites, runner use, archives; GET only, no redirects |
@@ -58,7 +58,7 @@ go run . worker                              # the jobs
 | `*_test.go` | `testdb_test.go` (the test database and the signed-in fixture), one test file per area |
 | `config.example.yaml`, `.env.example` (compose's), `panel.env.example`, `worker.env.example`, `docker-compose.yml`, `Dockerfile` | how it runs (README > Install); names from decision 0006; change them with the README |
 | `.gitlab-ci.yml` | shared security stage + tests on both databases + image build on `main` |
-| `docs/decisions/` | decisions that are expensive to change (0002: YAML-first config, 0003: read the forges through the API, 0004: findings and exceptions, 0005: the environment holds only secrets and bootstrap, 0006: one name per app, the files and folders) |
+| `docs/decisions/` | decisions that are expensive to change (0002: YAML-first config, 0003: read the forges through the API, 0004: findings and exceptions, 0005: the environment holds only secrets and bootstrap, 0006: one name per app, the files and folders, 0007: what is reported to vigia, counts only) |
 
 ## Rules a change must keep
 
@@ -124,7 +124,9 @@ Each rule: what, the goweb decision behind it, the best example among our apps.
     **To remove it** from an app that will never report: delete `report.go` and
     `report_test.go`, the `reportKeys` line in `fileConfig` (config.go) and the commented keys
     in `config.example.yaml`. What an app reports is a kind defined in
-    goweb/report first, queued in the same transaction as the change.
+    goweb/report first, queued in the same transaction as the change: here `forge`
+    (`report.FarejaForge`), one per forge after its round, through the store's `queueForge`
+    hook; counts only (0007, `TestReportForge`).
 13. **The healthcheck follows `FAREJA_LISTEN`** in every form (`TestHealthURL`); never hardcode the
     port elsewhere.
 14. **Timeouts and limits.** Server read/write/idle timeouts and a header limit; every handler

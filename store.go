@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"slices"
@@ -255,6 +256,9 @@ func isDSN(target string) bool {
 type store struct {
 	db   *sql.DB
 	jobs *jobs.Store // the worker's schedule and queue (goweb jobs)
+	// set by an optional part (report.go) when reporting is on, nil otherwise: queueForge
+	// queues a forge's summary after its round, in the round's transaction
+	queueForge func(ctx context.Context, tx *sql.Tx, r round) error
 }
 
 // openStore opens the database and brings its tables up to date: the app's, then goweb's

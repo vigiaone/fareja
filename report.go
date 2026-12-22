@@ -20,6 +20,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -43,6 +44,9 @@ func init() {
 	})
 	panelChecks = append(panelChecks, refuseHeadlessPanel)
 	workerStarts = append(workerStarts, func(ctx context.Context, w *worker, listen string) error {
+		if w.cfg.VigiaCentral.Enabled() {
+			w.st.queueForge = w.reportForge // queued here, sent by the reporter below
+		}
 		return startReporting(ctx, w.cfg, w.st.db, listen, w.pulse)
 	})
 }
@@ -121,6 +125,41 @@ func startReporting(ctx context.Context, c fileConfig, db *sql.DB, listen string
 		}
 	}()
 	return nil
+}
+
+// reportForge is the store's queueForge: after each forge's round, its summary (goweb
+// report.FarejaForge, keyed by the forge's name in the file) in the round's transaction. Counts
+// only: the findings are about other people's repositories, so their paths, accounts and texts
+// never leave this installation; the platform links to the panel for them (decision 0007).
+func (w *worker) reportForge(ctx context.Context, tx *sql.Tx, r round) error {
+	kind := ""
+	for _, fc := range w.config().Forges {
+		if fc.Name == r.Forge {
+			kind = fc.Kind
+		}
+	}
+	if kind == "" { // the forge left the file during its round: nothing to say about it
+		return nil
+	}
+	counts, err := w.st.countsOn(ctx, tx, r.Finished)
+	if err != nil {
+		return err
+	}
+	c := counts[r.Forge]
+	if c == nil {
+		c = &forgeCount{}
+	}
+	f := report.FarejaForge{Kind: kind, At: r.Finished.UTC(), State: r.State, FirstRound: r.Seed,
+		Repos: r.Repos, Read: r.Read, Failed: r.Failed, Open: c.Open, Serious: c.Serious, New: c.New,
+		PendingAccounts: c.Pending, NewRepos7d: c.NewRepos}
+	if len(c.ByKind) > 0 {
+		f.ByKind = c.ByKind
+	}
+	data, err := json.Marshal(f)
+	if err != nil {
+		return err
+	}
+	return (&report.Store{DB: w.st.db}).Enqueue(ctx, tx, report.Item{Kind: report.KindFarejaForge, Key: r.Forge, At: r.Finished.UTC(), Data: data})
 }
 
 // pulse is the worker's own check for the headless health: alive within three ticks.

@@ -3,6 +3,14 @@
 All notable changes to fareja. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/fareja:<version>-<build>`.
 
+## 0.5.0 — 2026-12-22
+
+- fareja can report to vigia: with `vigia_central` in the config file, the worker sends after
+  each forge's round a summary of that forge (the round's state, repositories read, open
+  findings by kind, accounts waiting for approval). Counts only: no repository, account or
+  finding leaves the installation (decision 0007). The token goes in `worker.env`.
+- A failed round is stored in one transaction, like the others.
+
 ## 0.4.0 — 2026-12-22
 
 - The API reads everything the panel lists: `GET /api/v1/accounts`, `/repos` (new ones, or

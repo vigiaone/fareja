@@ -116,9 +116,19 @@ func (s *store) lastRound(ctx context.Context) (time.Time, error) {
 // saveFailedRound records a round that could not list the forge.
 func (s *store) saveFailedRound(ctx context.Context, forgeName, by string, started, finished time.Time, why string) (round, error) {
 	r := round{Forge: forgeName, By: by, Started: started, Finished: finished, State: roundFailed, Error: why}
-	err := s.db.QueryRowContext(ctx, s.q(`INSERT INTO rounds (forge, started_at, finished_at, created_by, state, error)
-  VALUES (?, ?, ?, ?, ?, ?) RETURNING id`), forgeName, dbTime(started), dbTime(finished), by, roundFailed, why).Scan(&r.ID)
-	return r, err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return r, err
+	}
+	defer tx.Rollback() // #nosec G104 -- after Commit it is a no-op
+	if err := tx.QueryRowContext(ctx, s.q(`INSERT INTO rounds (forge, started_at, finished_at, created_by, state, error)
+  VALUES (?, ?, ?, ?, ?, ?) RETURNING id`), forgeName, dbTime(started), dbTime(finished), by, roundFailed, why).Scan(&r.ID); err != nil {
+		return r, err
+	}
+	if err := s.queued(ctx, tx, r); err != nil {
+		return r, err
+	}
+	return r, tx.Commit()
 }
 
 type knownRepo struct {
@@ -328,7 +338,18 @@ func (s *store) saveRound(ctx context.Context, forgeName, by string, started, fi
 		r.Repos, r.Read, r.Failed, r.TooBig, r.Partial, r.Findings, r.New, r.Gone, r.Accounts, r.NewRepos, r.Problems, r.ID); err != nil {
 		return r, err
 	}
+	if err := s.queued(ctx, tx, r); err != nil {
+		return r, err
+	}
 	return r, tx.Commit()
+}
+
+// queued hands a round to queueForge, in tx; nothing when reporting is off.
+func (s *store) queued(ctx context.Context, tx *sql.Tx, r round) error {
+	if s.queueForge == nil {
+		return nil
+	}
+	return s.queueForge(ctx, tx, r)
 }
 
 // The loaders read a whole result into memory and close it before the transaction writes:
