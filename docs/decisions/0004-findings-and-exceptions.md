@@ -14,9 +14,16 @@ Changing this later means rewriting every stored finding, hence this record.
 ## Decision
 
 - **One row per finding, never deleted**, keyed per forge on a hash of the forge kind, the kind,
-  the repository and the **full** detail text (`scan.Key`), before the text is cut to
-  `scan.MaxText` for storage. Two findings that differ only past the cut are two findings
-  (an early draft keyed on the cut text, so a new one could hide behind an old one).
+  the repository and an **ident** (`scan.Key`): what makes it the same thing next round.
+  - An attachment or a package: the forge's id. Renamed or resized, it is the same finding.
+  - What a repository has at most one of (a site, heavy use of the runner): nothing. A
+    repository heavy on the runner every day is one finding, not one a day (an early draft put
+    the day in the key).
+  - A content hit: its **full** detail (file and what matched), before the text is cut to
+    `scan.MaxText` for storage. Two hits that differ only past the cut are two findings (an
+    early draft keyed on the cut text, so a new one could hide behind an old one).
+
+  The detail is what is shown; a finding found again takes the newest one (the minutes, a size).
 - **States**: *open*; *ignored* (a person said it is fine: `ignored_at/by`, undone by reopen);
   *excepted* (open, but an exception covers it: worked out when read, nothing stored on the
   finding); *gone* (`gone_at`). Seen again, a gone finding opens again.
@@ -42,8 +49,9 @@ on both GitLab and Forgejo; a pattern language would be harder to audit.
 
 - Findings grow without end; a forge with a lot of churn keeps them all. Revisit with a retention
   rule (for example: gone and older than a year) if the table gets big.
-- A change to a rule's detail text (a new message format) makes new keys: every finding of that
-  rule looks new once. Such a change belongs in the CHANGELOG, or is done with a re-key step.
+- A change to what goes into a key (a content rule's detail text, an ident) makes new keys:
+  every finding of that kind looks new once. Such a change belongs in the CHANGELOG, or is done
+  with a re-key step. The shown detail of an attachment, a package or heavy use can change freely.
 - An exception with a `/` at the end covers repositories created later in that group; that is
   intended (expected groups), and the exceptions page shows each one with its reason.
 - Subgroups (GitLab's `group/sub/`) are covered by the same prefix rule. Revisit if people need

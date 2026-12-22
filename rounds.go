@@ -241,7 +241,7 @@ func (s *store) saveRound(ctx context.Context, forgeName, by string, started, fi
 		seen[f.Key] = true
 		r.Findings++
 		if k, ok := known[f.Key]; ok {
-			if _, err := tx.ExecContext(ctx, q(`UPDATE findings SET last_seen = ?, gone_at = NULL WHERE id = ?`), now, k.id); err != nil {
+			if _, err := tx.ExecContext(ctx, q(`UPDATE findings SET last_seen = ?, gone_at = NULL, detail = ? WHERE id = ?`), now, f.Detail, k.id); err != nil {
 				return r, err
 			}
 			continue

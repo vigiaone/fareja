@@ -133,16 +133,18 @@ func Round(ctx context.Context, f forge.Forge, o Options) (*Result, error) {
 		return nil, fmt.Errorf("%s repositories: %w", f.Kind(), err)
 	}
 	res.Repos, res.All = len(repos), repos
-	add := func(kind, repo, detail string) {
-		// the key is taken from the full text: two findings that only differ after the cut
-		// must not share a key, or one would hide the other as "already seen"
-		res.Findings = append(res.Findings, Finding{Key: Key(f.Kind(), kind, repo, detail),
+	// add records a finding. ident is what makes it the same thing next round: the forge's id of
+	// an attachment or a package, "" for what a repository has at most one of (a site, heavy use
+	// of the runner), or the full detail of a content hit. The detail is what is shown, and may
+	// change (a size, the minutes) without making a new finding. The key is taken from the full
+	// ident: two findings that only differ after the cut must not share a key.
+	add := func(kind, repo, ident, detail string) {
+		res.Findings = append(res.Findings, Finding{Key: Key(f.Kind(), kind, repo, ident),
 			Forge: f.Kind(), Kind: kind, Repo: Clean(repo), Detail: Clean(detail)})
 	}
 	problem := func(r forge.Repo, what string, err error) {
 		res.Problems = append(res.Problems, fmt.Sprintf("%s %s: %v", r.Path, what, err))
 	}
-	day := o.Now().UTC().Format("2006-01-02")
 	for _, r := range repos {
 		if err := ctx.Err(); err != nil {
 			res.Interrupted = true
@@ -159,7 +161,7 @@ func Round(ctx context.Context, f forge.Forge, o Options) (*Result, error) {
 			done |= SrcUploads
 			for _, u := range ups {
 				if risky(u.Name) {
-					add(Upload, r.Path, fmt.Sprintf("%s (%d KB) [%s]", u.Name, u.Size/1024, u.ID))
+					add(Upload, r.Path, "id:"+u.ID, fmt.Sprintf("%s (%d KB)", u.Name, u.Size/1024))
 				}
 			}
 		}
@@ -168,7 +170,7 @@ func Round(ctx context.Context, f forge.Forge, o Options) (*Result, error) {
 		} else {
 			done |= SrcPackages
 			for _, p := range ps {
-				add(Pkg, r.Path, strings.TrimSpace(fmt.Sprintf("%s: %s %s [%s]", p.Type, p.Name, p.Version, p.ID)))
+				add(Pkg, r.Path, "id:"+p.ID, strings.TrimSpace(fmt.Sprintf("%s: %s %s", p.Type, p.Name, p.Version)))
 			}
 		}
 		if ours {
@@ -178,7 +180,7 @@ func Round(ctx context.Context, f forge.Forge, o Options) (*Result, error) {
 		} else {
 			done |= SrcSite
 			if ok {
-				add(Pages, r.Path, "static site")
+				add(Pages, r.Path, "", "static site")
 			}
 		}
 		if o.HeavyMinutes <= 0 {
@@ -190,7 +192,7 @@ func Round(ctx context.Context, f forge.Forge, o Options) (*Result, error) {
 			if u.Runs > 0 {
 				res.Usage = append(res.Usage, u)
 				if u.Minutes >= o.HeavyMinutes {
-					add(Heavy, r.Path, day)
+					add(Heavy, r.Path, "", fmt.Sprintf("%d min in 24 h", u.Minutes))
 				}
 			}
 		}
@@ -225,7 +227,7 @@ func Round(ctx context.Context, f forge.Forge, o Options) (*Result, error) {
 			if (h.Kind == rules.Flow || h.Kind == rules.Sched) && (ours || !runs(f.Kind(), h.Detail)) {
 				continue // our own CI is expected, and a file this forge does not run is not CI here
 			}
-			add(h.Kind, r.Path, h.Detail)
+			add(h.Kind, r.Path, h.Detail, h.Detail)
 		}
 	}
 	return res, nil
@@ -241,9 +243,10 @@ func content(ctx context.Context, f forge.Forge, r forge.Repo, lim rules.Limits)
 }
 
 // Key is the stable identity of a finding: the same thing found again has the same key. It is a
-// hash, so a long or odd name from someone else's repository fits any index.
-func Key(forgeKind, kind, repo, detail string) string {
-	h := sha256.Sum256([]byte(forgeKind + "\x00" + kind + "\x00" + repo + "\x00" + detail))
+// hash, so a long or odd name from someone else's repository fits any index. Changing what goes
+// into it makes every stored finding new again: keep it as it is.
+func Key(forgeKind, kind, repo, ident string) string {
+	h := sha256.Sum256([]byte(forgeKind + "\x00" + kind + "\x00" + repo + "\x00" + ident))
 	return hex.EncodeToString(h[:16])
 }
 

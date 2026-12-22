@@ -328,3 +328,28 @@ func TestExceptionMatch(t *testing.T) {
 		t.Errorf("another kind or forge: %q", got)
 	}
 }
+
+// TestDetailFollowsTheForge: a finding found again keeps its key and shows the newest detail
+// (the minutes on the runner, an attachment's size).
+func TestDetailFollowsTheForge(t *testing.T) {
+	st, err := openStore(testDB(t, t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ctx := context.Background()
+	at := time.Date(2026, 12, 21, 3, 0, 0, 0, time.UTC)
+	heavy := func(detail string) scan.Finding {
+		return scan.Finding{Key: scan.Key("forgejo", scan.Heavy, "a/x", ""), Forge: "forgejo", Kind: scan.Heavy, Repo: "a/x", Detail: detail}
+	}
+	for i, d := range []string{"200 min in 24 h", "350 min in 24 h"} {
+		day := at.Add(time.Duration(i) * 24 * time.Hour)
+		if _, err := st.saveRound(ctx, "lab", "schedule", day, day, result(map[string]scan.Source{"a/x": allSources}, heavy(d))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fs, total, _ := st.findings(ctx, findingFilter{State: "all"}, 10, 0)
+	if total != 1 || fs[0].Detail != "350 min in 24 h" || fs[0].State() != stateOpen {
+		t.Fatalf("findings: %d %+v", total, fs)
+	}
+}

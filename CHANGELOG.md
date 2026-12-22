@@ -3,6 +3,16 @@
 All notable changes to fareja. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/fareja:<version>-<build>`.
 
+## 0.2.3 — 2026-12-21
+
+- A repository that keeps using the shared runner over the limit is one finding, not a new one
+  every day; it shows the minutes of the last round.
+- An attachment or a package is the same finding when renamed or resized: it is known by the
+  forge's id, which no longer shows in its text.
+- A finding found again shows the newest detail.
+- Because of the two changes above, attachments, packages and heavy use already stored look new
+  once after the upgrade (fareja is not in use anywhere yet).
+
 ## 0.2.2 — 2026-12-21
 
 - Every change made on the panel, the API or the command line goes to the log as one `audit:`

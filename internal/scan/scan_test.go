@@ -101,9 +101,9 @@ func TestRound(t *testing.T) {
 		"SCHED them/new .forgejo/workflows/k.yml (*/9 * * * *)",
 		"PAT them/new m.sh: xmrig",
 		"WF them/new .forgejo/workflows/k.yml",
-		"REL them/quiet Setup.EXE (4 KB) [u1]",
+		"REL them/quiet Setup.EXE (4 KB)",
 		"PAGES them/quiet static site",
-		"HEAVY them/quiet 2026-12-21",
+		"HEAVY them/quiet 400 min in 24 h",
 	}
 	if strings.Join(sortStrings(got), "\n") != strings.Join(sortStrings(want), "\n") {
 		t.Errorf("findings:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -190,10 +190,13 @@ func TestCleanAndKey(t *testing.T) {
 }
 
 // TestKeyBeforeCut: a long detail that only differs after MaxText gets its own key.
+//
+// TestKeyIsTheIdent checks the other side: the same attachment, renamed or resized, or a
+// repository heavy on the runner another day, stays the same finding.
 func TestKeyBeforeCut(t *testing.T) {
 	long := strings.Repeat("a", MaxText+10)
 	f := &memForge{kind: "gitlab", repos: []forge.Repo{{Path: "x/y"}},
-		uploads: map[string][]forge.Upload{"x/y": {{ID: "1", Name: long + "1.exe"}, {ID: "1", Name: long + "2.exe"}}}}
+		uploads: map[string][]forge.Upload{"x/y": {{ID: "1", Name: long + "1.exe"}, {ID: "2", Name: long + "2.exe"}}}}
 	res, err := Round(context.Background(), f, Options{})
 	if err != nil || len(res.Findings) != 2 {
 		t.Fatalf("findings = %+v, %v", res, err)
@@ -237,5 +240,26 @@ func TestRoundCIByForge(t *testing.T) {
 		if strings.Join(sortStrings(got), "|") != want {
 			t.Errorf("%s: %v, want %s", kind, got, want)
 		}
+	}
+}
+
+func TestKeyIsTheIdent(t *testing.T) {
+	round := func(name string, size int64, minutes int) map[string]string {
+		f := &memForge{kind: "gitlab", repos: []forge.Repo{{Path: "x/y"}},
+			uploads: map[string][]forge.Upload{"x/y": {{ID: "7", Name: name, Size: size}}},
+			usage:   map[string]forge.Usage{"x/y": {Repo: "x/y", Runs: 3, Minutes: minutes}}}
+		res, err := Round(context.Background(), f, Options{HeavyMinutes: 60})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, x := range res.Findings {
+			out[x.Kind] = x.Key
+		}
+		return out
+	}
+	a, b := round("a.exe", 1024, 90), round("b.exe", 4096, 300)
+	if a[Upload] == "" || a[Upload] != b[Upload] || a[Heavy] == "" || a[Heavy] != b[Heavy] {
+		t.Errorf("keys moved: %v %v", a, b)
 	}
 }
