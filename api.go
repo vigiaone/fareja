@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	_ "embed"
 	"errors"
 	"log"
@@ -11,6 +12,7 @@ import (
 
 	"gitlab.gutocarvalho.net/open/base/goweb/api"
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
+	"gitlab.gutocarvalho.net/open/base/goweb/metrics"
 	"gitlab.gutocarvalho.net/open/vigia/fareja/internal/scan"
 )
 
@@ -56,9 +58,21 @@ func (s *server) apiFail(w http.ResponseWriter, what string, err error) {
 
 // GET /api/v1/health: the database, the worker's pulse and the config file.
 func (s *server) apiHealth(w http.ResponseWriter, r *http.Request) {
+	api.WriteHealth(w, s.health(r.Context()))
+}
+
+// newMetrics is what /metrics shows (goweb metrics): the requests and the health's checks.
+func (s *server) newMetrics() *metrics.Registry {
+	m := metrics.New(appName, version)
+	m.Health(s.health)
+	return m
+}
+
+// health is the answer of /api/v1/health, read by /metrics too.
+func (s *server) health(ctx context.Context) api.Health {
 	h := api.Health{App: appName, Version: version, Checks: map[string]api.Check{}}
 	now := s.now()
-	if err := s.st.db.PingContext(r.Context()); err != nil {
+	if err := s.st.db.PingContext(ctx); err != nil {
 		log.Printf("health: database: %v", err)
 		h.Checks["database"] = api.Check{Status: api.StatusDown, Detail: "unreachable"}
 	} else {
@@ -83,7 +97,7 @@ func (s *server) apiHealth(w http.ResponseWriter, r *http.Request) {
 		}
 		h.Checks["config"] = c
 	}
-	api.WriteHealth(w, h)
+	return h
 }
 
 type apiRound struct {

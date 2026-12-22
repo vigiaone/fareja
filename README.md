@@ -16,6 +16,7 @@ people use.
 - [Architecture](#architecture)
 - [Testing and security](#testing-and-security)
 - [Development](#development)
+- [Metrics and logs](#metrics-and-logs)
 - [License](#license)
 
 ## How it works
@@ -224,6 +225,16 @@ Report a vulnerability to contato@gutocarvalho.net, not in a public issue.
 [AGENTS.md](AGENTS.md) is the guide for changing fareja, by hand or with a coding agent: the
 commands, a map of the code and the rules a change must keep, with the tests that guard each one.
 Costly choices are in [docs/decisions/](docs/decisions/).
+
+## Metrics and logs
+
+With `metrics.listen` set in `fareja.yaml` (`127.0.0.1:9090`; in a container `":9090"`), the panel answers `GET /metrics` on that port, in the Prometheus text
+format: `http_requests_total` and `http_request_duration_seconds` by route pattern,
+`app_health_status` (each check of `/api/v1/health`: 0 ok, 1 degraded, 2 down),
+`app_health_last_ok_timestamp_seconds`, `app_info`. It asks for no token: publish the port on
+127.0.0.1 only and never forward it from the reverse proxy.
+
+The log is one JSON object per line on stderr, plain text on a terminal.
 
 ## License
 

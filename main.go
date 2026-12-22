@@ -31,6 +31,7 @@ import (
 
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/logkit"
 )
 
 //go:embed templates/*.html
@@ -76,7 +77,8 @@ func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "worker":
-			os.Exit(runWorker(os.Args[2:], os.Stderr))
+			logkit.Init(appName+"-worker", version)
+			os.Exit(runWorker(os.Args[2:], log.Writer())) // its start errors are JSON lines too
 		case "scan":
 			if err := runScan(os.Args[2:], os.Getenv, os.Stdout, os.Stderr); err != nil {
 				fmt.Fprintln(os.Stderr, err)
@@ -102,8 +104,9 @@ func main() {
 	if *health {
 		os.Exit(healthcheck())
 	}
+	logkit.Init(appName, version) // one JSON object per line from here on (goweb decision 0018)
 	if err := serve(); err != nil {
-		log.Fatal(err)
+		logkit.Fatal(err)
 	}
 }
 
@@ -141,9 +144,10 @@ func serve() error {
 		return err
 	}
 	s.rl = rl
+	m := s.newMetrics()
 	srv := &http.Server{
 		Addr:              e.listen,
-		Handler:           s.routes(),
+		Handler:           m.HTTP(s.routes()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second, // keep every handler's own budget below this
@@ -163,6 +167,9 @@ func serve() error {
 			log.Printf("shutdown: %v", err)
 		}
 	}()
+	if err := m.Start(ctx, cfg.Metrics.Listen); err != nil {
+		return err
+	}
 	log.Printf("%s %s listening on %s", appName, version, e.listen)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err

@@ -14,6 +14,7 @@ import (
 
 	"gitlab.gutocarvalho.net/open/base/goweb/auth"
 	"gitlab.gutocarvalho.net/open/base/goweb/confkit"
+	"gitlab.gutocarvalho.net/open/base/goweb/metrics"
 )
 
 // Configuration is the file (goweb decision 0011, this repo's docs/decisions/0002 and 0005): the
@@ -120,6 +121,8 @@ type fileConfig struct {
 	TrustedProxies []string `yaml:"trusted_proxies"` // whose X-Forwarded-For the rate limits believe
 	// Forges is what fareja looks at (forges.go). The worker reads it again before each round.
 	Forges []forgeConfig `yaml:"forges"`
+	// Metrics: the /metrics listener, opened by the panel only (goweb metrics, its decision 0018)
+	Metrics metrics.Config `yaml:"metrics"`
 	// reportKeys (report.go): vigia_central, panel, instance. Remove this line with report.go.
 	reportKeys `yaml:",inline"`
 	// Auth is goweb's "auth:" section (providers, session_ttl), read by auth.FromEnv at start.
@@ -185,6 +188,9 @@ func parseConfig(b []byte) (fileConfig, error) {
 	}
 	if _, err := auth.ParseProxies(strings.Join(c.TrustedProxies, ",")); err != nil {
 		return c, fmt.Errorf("trusted_proxies: %w", err)
+	}
+	if err := c.Metrics.Check(); err != nil {
+		return c, err
 	}
 	for _, check := range configChecks {
 		if err := check(c); err != nil {
@@ -290,6 +296,7 @@ func restartOnly(now, next fileConfig) []string {
 	add(now.TimeZone != next.TimeZone, "timezone")
 	add(strings.Join(now.TrustedProxies, ",") != strings.Join(next.TrustedProxies, ","), "trusted_proxies")
 	add(fmt.Sprint(now.Auth) != fmt.Sprint(next.Auth), "auth")
+	add(now.Metrics != next.Metrics, "metrics")
 	for _, f := range restartKeys {
 		out = append(out, f(now, next)...)
 	}
