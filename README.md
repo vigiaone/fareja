@@ -141,6 +141,13 @@ docker compose exec fareja /fareja user add ana admin   # prints a password; adm
 
 Point your reverse proxy at `127.0.0.1:8080`, open `base_url` and sign in.
 
+### On Kubernetes
+
+[`deploy/k8s.yaml`](deploy/k8s.yaml) has the panel in two replicas and one worker, with
+their probes (`/livez`, `/readyz`), limits and a `PodDisruptionBudget`. Its first lines list the ConfigMap and the
+Secrets it expects; you provide PostgreSQL and the route. The accounts and sessions are in the
+database ([Several replicas](#several-replicas)), so no volume is needed.
+
 ### Several replicas
 
 The panel can run more than once when nothing it needs is in `/data`. Give it a PostgreSQL role
