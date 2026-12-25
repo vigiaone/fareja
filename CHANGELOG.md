@@ -3,6 +3,12 @@
 All notable changes to fareja. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/fareja:<version>-<build>`.
 
+## 0.8.1 — 2026-12-25
+
+### Added
+- The summary and the front page says what the module uses to do its work, with links: the GitLab
+  and Forgejo APIs.
+
 ## 0.8.0 — 2026-12-22
 
 ### Added

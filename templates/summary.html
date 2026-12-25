@@ -3,6 +3,7 @@
   <p class="kicker">{{.T.kicker}}</p>
   <h1>{{.T.summary_title}}</h1>
   <p class="lede">{{.T.summary_lede}}</p>
+  <p class="small">{{.T.uses}}: <a href="https://docs.gitlab.com/api/rest/">GitLab API</a>, <a href="https://forgejo.org/docs/latest/user/api-usage/">Forgejo API</a></p>
 </section>
 {{with .Data}}
 {{if not .Forges}}<div class="card"><p>{{$.T.no_forges}}</p></div>{{end}}
