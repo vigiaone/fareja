@@ -11,6 +11,7 @@ people use.
 
 - [How it works](#how-it-works)
 - [Findings, rounds and exceptions](#findings-rounds-and-exceptions)
+- [Container image](#container-image)
 - [Install](#install)
 - [API](#api)
 - [Architecture](#architecture)
@@ -90,6 +91,22 @@ docker compose exec fareja /fareja exception list
 ```
 
 fareja's own repository needs one: its code holds the patterns it looks for.
+
+## Container image
+
+The image is in our public registry; pulling needs no account. The compose file already uses it.
+
+```bash
+docker pull registry.gutocarvalho.net/images/fareja:latest
+```
+
+| Tag | Moves? |
+|---|---|
+| `X.Y.Z-BUILD` | Never. Pin this one in production. |
+| `X.Y.Z` | To the newest build of that version. |
+| `latest` | On every build. |
+
+Built for linux/amd64 and linux/arm64. All tags: [fareja](https://gitlab.gutocarvalho.net/images/fareja/container_registry).
 
 ## Install
 
