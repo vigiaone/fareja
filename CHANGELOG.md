@@ -3,6 +3,11 @@
 All notable changes to fareja. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/fareja:<version>-<build>`.
 
+## 0.10.2 — 2026-12-27
+
+### Changed
+- The label above the title of the API page reads "vigia · fareja", as on the other pages.
+
 ## 0.10.1 — 2026-12-27
 
 ### Changed

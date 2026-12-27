@@ -227,7 +227,7 @@ func (s *server) handleAPIDocs(w http.ResponseWriter, r *http.Request) {
 	p := s.newPage(w, r)
 	p.Nav = "api"
 	base := s.cfg.BaseURL
-	o := apidocs.Options{App: appName, Kicker: appName, BaseURL: base, Lang: p.Lang, Lede: p.T["api_lede"],
+	o := apidocs.Options{App: appName, Kicker: "vigia · " + appName, BaseURL: base, Lang: p.Lang, Lede: p.T["api_lede"],
 		Scopes: []apidocs.Def{{Name: "read", What: p.T["api_scope_read"]}, {Name: scopeFindings, What: p.T["api_scope_findings"]}},
 		Examples: []apidocs.Example{
 			{Title: p.T["api_ex_summary"], Code: "TOKEN=" + appName + "_…   # " + p.T["api_from_vault"] + "\nAPI=" + base + "/api/v1\ncurl -s -H \"Authorization: Bearer $TOKEN\" \"$API/summary\""},
