@@ -110,6 +110,9 @@ Built for linux/amd64 and linux/arm64. All tags: [fareja](https://gitlab.gutocar
 
 ## Install
 
+fareja is made and tested for containers: Docker Compose, described here, or
+[Kubernetes](#on-kubernetes). Running it outside one is not recommended.
+
 ### 1. What you need
 
 - Docker with compose, and an address behind HTTPS for fareja (e.g. `fareja.example.org`): the
@@ -164,6 +167,10 @@ Point your reverse proxy at `127.0.0.1:8080`, open `base_url` and sign in.
 their probes (`/livez`, `/readyz`), limits and a `PodDisruptionBudget`. Its first lines list the ConfigMap and the
 Secrets it expects; you provide PostgreSQL and the route. The accounts and sessions are in the
 database ([Several replicas](#several-replicas)), so no volume is needed.
+
+**Outside a container: not recommended.** fareja is made and tested for containers, with Docker
+Compose or Kubernetes. `go build -o fareja .` gives a binary for development; as an installation
+it is not tested, and the container's isolation (read-only, no privileges) is lost.
 
 ### Several replicas
 

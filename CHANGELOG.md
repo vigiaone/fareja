@@ -3,6 +3,16 @@
 All notable changes to fareja. Versions follow [SemVer](https://semver.org/); images are
 published as `registry.gutocarvalho.net/images/fareja:<version>-<build>`.
 
+## 0.9.0 — 2026-12-27
+
+### Added
+- With `vigia_central`, each report says where fareja runs (Kubernetes, Docker, Podman or directly on
+  the machine), which it finds out by itself (goweb 0.40).
+
+### Changed
+- The README says it: fareja is made and tested for containers, and running the binary directly on a
+  machine is not recommended.
+
 ## 0.8.1 — 2026-12-25
 
 ### Added
